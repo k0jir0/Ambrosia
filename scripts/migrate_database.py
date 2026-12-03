@@ -19,6 +19,7 @@ MIGRATIONS_DIR = DB_DIR / "migrations"
 MIGRATION_PATTERN = re.compile(r"^V(?P<version>\d{4})__[a-z0-9_]+\.sql$")
 INCLUDE_PATTERN = re.compile(r"^\\ir\s+(?P<path>.+?)\s*$", re.MULTILINE)
 LOCK_KEY = 1_321_2026
+INIT_SQL_VERSION = 9  # Last migration incorporated into the init.sql snapshot.
 
 
 def checksum(content: str) -> str:
@@ -137,45 +138,62 @@ def execute_migration(connection: psycopg.Connection, content: str) -> None:
     connection.execute(content, prepare=False)
 
 
-def run(*, bootstrap_if_empty: bool, check_only: bool) -> None:
+def verify_runtime_role(connection: psycopg.Connection) -> None:
+    row = connection.execute(
+        """
+        SELECT pg_has_role(r.oid, 'ambrosia_runtime', 'USAGE')
+          AND NOT (r.rolsuper OR r.rolbypassrls OR r.rolcreaterole OR r.rolcreatedb)
+          AND NOT pg_has_role(r.oid, d.datdba, 'MEMBER')
+          AND NOT pg_has_role(r.oid, c.relowner, 'MEMBER') AS restricted
+        FROM pg_roles r, pg_database d, pg_class c
+        WHERE r.rolname = current_user AND d.datname = current_database()
+          AND c.oid = 'public.reviews'::regclass
+        """
+    ).fetchone()
+    if not row or not row["restricted"]:
+        raise RuntimeError("DATABASE_URL must use a restricted member of ambrosia_runtime, not an owner")
+
+
+def run(*, bootstrap_if_empty: bool, check_only: bool, check_runtime: bool = False) -> None:
     database_url = os.getenv("DATABASE_URL", "").replace("postgresql+psycopg://", "postgresql://")
     if not database_url:
         raise RuntimeError("DATABASE_URL is required")
     available = migrations()
+    read_only = check_only or check_runtime
     with psycopg.connect(database_url, autocommit=True, row_factory=dict_row) as connection:
+        if read_only:
+            connection.execute("SET default_transaction_read_only = on")
         connection.execute("SELECT pg_advisory_lock(%s)", (LOCK_KEY,))
         try:
             has_schema = connection.execute(
                 "SELECT to_regclass('public.reviews') AS relation"
             ).fetchone()["relation"] is not None
-            bootstrapped = False
             if not has_schema:
-                if check_only or not bootstrap_if_empty:
+                if read_only or not bootstrap_if_empty:
                     raise RuntimeError("Database is empty; pass --bootstrap-if-empty")
                 execute_migration(connection, expand_includes(DB_DIR / "init.sql"))
-                bootstrapped = True
 
-            ensure_ledger(connection)
-            applied = verify_applied(connection, available)
-            if bootstrapped:
-                for version, path, content in available:
-                    mark_migration(connection, version, path, content)
-                applied = {version for version, _, _ in available}
-            if not applied and has_schema:
-                # Imported Render databases predate the ledger. Their schema is
-                # verified by applying the additive/idempotent migrations below;
-                # V0001 is a historical marker for init.sql.
-                mark_migration(connection, *available[0])
-                applied.add(1)
-
-            if not check_only:
+            if not read_only:
+                ensure_ledger(connection)
+                applied = verify_applied(connection, available)
+                # V0001 is a marker; only a newly executed snapshot covers V0002-V0009.
+                snapshot_version = 1 if has_schema else INIT_SQL_VERSION
                 for version, path, content in available:
                     if version in applied:
                         continue
-                    execute_migration(connection, content)
+                    if version > snapshot_version:
+                        execute_migration(connection, content)
                     mark_migration(connection, version, path, content)
+                connection.execute("REVOKE ALL ON public.schema_migration FROM ambrosia_runtime")
+                connection.execute("GRANT SELECT ON public.schema_migration TO ambrosia_runtime")
                 create_runtime_user(connection)
 
+            if check_runtime:
+                verify_runtime_role(connection)
+                # Older fresh installs could record V0016 without executing its DDL.
+                connection.execute(
+                    "SELECT completion_evidence_artifact_id FROM public.ollama_review_operations LIMIT 0"
+                )
             final_applied = verify_applied(connection, available)
             expected = {version for version, _, _ in available}
             if final_applied != expected:
@@ -190,10 +208,14 @@ def run(*, bootstrap_if_empty: bool, check_only: bool) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--bootstrap-if-empty", action="store_true")
-    parser.add_argument("--check", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--bootstrap-if-empty", action="store_true")
+    mode.add_argument("--check", action="store_true", help="Verify the ledger without writing")
+    mode.add_argument("--check-runtime", action="store_true",
+                      help="Verify the ledger read-only and reject privileged runtime credentials")
     args = parser.parse_args()
-    run(bootstrap_if_empty=args.bootstrap_if_empty, check_only=args.check)
+    run(bootstrap_if_empty=args.bootstrap_if_empty, check_only=args.check,
+        check_runtime=args.check_runtime)
     return 0
 
 

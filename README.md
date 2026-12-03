@@ -7,17 +7,11 @@ retain decision authority. Ambrosia is not an autonomous trading system.
 
 ## Project status
 
-Documentation reviewed on **September 29, 2026**.
-
-- **Source branches:** this guide describes the
-  [`stagingfix` source tree](https://github.com/k0jir0/Ambrosia/tree/stagingfix).
-  The repository home page on `main` carries this overview, but its application
-  code is older. AWS deployment uses the separately approved `staging` branch;
-  updating this README does not merge or deploy application code.
-- **Hosting:** AWS is the current deployment platform. Ambrosia no longer
-  deploys on Render. Remaining Render configuration, URLs, and migration notes
-  in older files are legacy material, not current deployment instructions.
-- **Environment:** the configured release workflow targets AWS **staging**.
+- **Render staging candidate:** `render-redeploy` is based on
+  [`stagingfix`](https://github.com/k0jir0/Ambrosia/tree/stagingfix), not the
+  older application on `main`. Follow [Render staging deployment](#render-staging-deployment)
+  for this branch. A branch or Blueprint is not evidence of a live deployment.
+- **AWS staging:** the existing, separately approved workflow still targets `staging`.
   The recorded staging entry point is
   <https://d1c00nr674401f.cloudfront.net/>. This README is not a live uptime or
   production-readiness attestation.
@@ -213,12 +207,73 @@ without model outputs only validates a frozen protocol and reports
 `not_executed`. It is not a model-quality benchmark result. Its current threshold
 logic also needs correction before it can serve as a quality gate.
 
+## Render staging deployment
+
+This is a new, paid staging stack: one public Next.js service, a private
+FastAPI service, PostgreSQL 16 with pgvector, and Render Key Value for rate
+limits. The browser uses `/api` on the **same HTTPS origin** as the web app;
+session and CSRF cookies are host-only. No AWS infrastructure is deployed.
+Transactional email still uses SES. Report export and the Ollama review
+bridge are off; this release does not provision object storage or a model.
+
+1. **Review and publish the candidate.** From this checkout, push the reviewed
+   `render-redeploy` branch to `origin` when authorized. In Render, use **New
+   > Blueprint**, repository `k0jir0/Ambrosia`, branch **`render-redeploy`** for
+   both Blueprints below. Review pricing and ensure every `ambrosia-redeploy-*`
+   resource is **new** before applying. Do not sync a legacy Blueprint or
+   attach an AWS/production database. Use the same workspace, region, and
+   project environment for both stacks.
+2. **Provision storage first.** Select [infra/render/data.yaml](infra/render/data.yaml)
+   as the first Blueprint path. Both datastores deny external connections.
+   Keep them independently of application rollbacks.
+3. **Bootstrap with the database owner, outside the app.** From a trusted
+   maintenance client that can reach the new database, check out the exact
+   release commit. Set `DATABASE_URL` to the owner's connection URL,
+   `RUNTIME_DATABASE_USER=ambrosia_app`, and `RUNTIME_DATABASE_PASSWORD` to a
+   new random secret of at least 32 characters using your secret manager.
+   For an external maintenance client, temporarily allow **only** its IP (`/32`)
+   in the database access rules, use the external TLS URL, then restore `[]`.
+
+   ```sh
+   uv run --project services/api --frozen python scripts/migrate_database.py --bootstrap-if-empty
+   ```
+
+   The runner creates the schema and restricted login. Keep the owner URL and
+   password out of the web and API service environments. For the API, use the
+   **internal** database URL with the `ambrosia_app` login and its URL-encoded
+   password instead of the default owner credentials.
+4. **Create the app Blueprint** using [render.yaml](render.yaml). In its API
+   prompts, supply the restricted `DATABASE_URL` and `PUBLIC_WEB_URL` (the
+   canonical HTTPS web origin, no `/api`). Set the SES sender, verified identity
+   ARN, configuration set, matching region, and staging-only AWS credentials
+   scoped to sending mail. Set `AUTH_SES_PRODUCTION_ACCESS_ENABLED=true` only
+   after confirming SES production access in that region. Render generates
+   the token pepper and supplies the private API address and Redis URL. If using
+   the assigned `onrender.com` address, confirm `PUBLIC_WEB_URL` matches the
+   actual web URL and redeploy the API before opening signup. Do not enable
+   console delivery, development tokens, or insecure identities.
+5. **Accept the release online.** At the web origin, `/build-metadata` and
+   `/api/version` must report the reviewed commit SHA; `/api/ready` must return
+   HTTP 200 with `status: ready`, and `/api/auth/me` must return 401 before login.
+   Sign up with a staging mailbox, follow the delivered verification link, save
+   a review and a human decision, then sign out and back in and reopen them.
+   A green health check alone does not verify mail delivery or data retention.
+
+For updates, back up PostgreSQL, apply any pending migrations from the new
+commit with the owner, then manually deploy that commit to the API and web in
+that order. The API pre-deploy check is read-only and rejects owner credentials,
+missing schema, and migration checksum drift. Commit-triggered app deploys are
+off; disable automatic Blueprint sync too if configuration changes need approval.
+For rollback, redeploy the last known-good **schema-compatible** app commit.
+If the schema is incompatible, restore a backup to a separate database and
+validate it before switching; rolling back app code does not undo migrations.
+
 ## AWS deployment
 
 The deployment entry point is the
 [AWS release workflow](https://github.com/k0jir0/Ambrosia/blob/staging/.github/workflows/aws-release.yml), backed by
-[Terraform in infra/aws](https://github.com/k0jir0/Ambrosia/tree/staging/infra/aws). **Do not use Render deploy buttons,
-Render service URLs, or `render.yaml` to deploy the current application.**
+[Terraform in infra/aws](https://github.com/k0jir0/Ambrosia/tree/staging/infra/aws).
+The Render Blueprints above do not deploy, migrate, or replace this AWS environment.
 
 The configured apply path requires:
 
@@ -258,7 +313,7 @@ quality, recovery readiness, or public-beta suitability.
 
 The [AWS migration runbook](https://github.com/k0jir0/Ambrosia/blob/stagingfix/docs/operations/AWS_MIGRATION_RUNBOOK.md) contains
 historical migration and rehearsal procedures. Older deployment guides, Render
-configuration, and migration-only environment variables may remain in the
+service URLs, and migration-only environment variables may remain in the
 repository for reference. They are not prerequisites for normal AWS releases or
 local development. Use the current workflow for deployment requirements rather
 than following an archived "deploy now" or percent-complete report.

@@ -432,7 +432,6 @@ CREATE INDEX IF NOT EXISTS idx_security_audit_actor_time ON security_audit_event
 CREATE INDEX IF NOT EXISTS idx_security_audit_request ON security_audit_event(request_id);
 CREATE INDEX IF NOT EXISTS idx_execution_replay_expiry ON execution_replay_guard(expires_at);
 
--- Keep fresh local/bootstrap databases aligned with the latest additive schema.
--- Existing databases apply this file through the migration runner instead.
+-- Bootstrap snapshot through V0009. Apply later versions with scripts/migrate_database.py.
 \ir migrations/V0008__identity_tenancy_and_llm_catalog.sql
 \ir migrations/V0009__research_tenant_lifecycle.sql

@@ -43,4 +43,14 @@ assert.match(
   /forbidden in production/,
 );
 
-console.log("Route availability manifest tests passed");
+process.env.NODE_ENV = "production";
+process.env.NEXT_PUBLIC_API_BASE_URL = "/api";
+delete process.env.AMBROSIA_API_HOSTPORT;
+const { default: config } = await import("../next.config.mjs");
+assert.deepEqual(await config.rewrites(), []); // AWS handles this at CloudFront.
+process.env.AMBROSIA_API_HOSTPORT = "private-api:8000";
+assert.deepEqual(await config.rewrites(), [
+  { source: "/api/:path*", destination: "http://private-api:8000/:path*" },
+]);
+
+console.log("Route availability and API routing tests passed");

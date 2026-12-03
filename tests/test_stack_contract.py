@@ -391,29 +391,19 @@ class StackContractTests(unittest.TestCase):
         ]:
             self.assertIn(route, index84_platform)
 
-    def test_render_blueprint_matches_free_tier_staging_contract(self) -> None:
+    def test_render_staging_keeps_the_api_private_and_owner_credentials_off_services(self) -> None:
         render = read_text("render.yaml")
-        validator = read_text("scripts/validate-schema.py")
-
-        self.assertNotIn("preDeployCommand:", render)
-        self.assertNotIn("healthCheckStartFailureThreshold:", render)
-        self.assertIn("repo: https://github.com/k0jir0/Ambrosia", render)
-        self.assertIn("--timeout-graceful-shutdown 30", render)
-        self.assertIn("ambrosia-api-staging", render)
-        self.assertIn("ambrosia-web-staging", render)
-        for safe_default in [
-            "NEXT_PUBLIC_ENABLE_LABS",
-            "NEXT_PUBLIC_ENABLE_MARKET_SCANNER_PROMOTION",
-            "NEXT_PUBLIC_ENABLE_CALIBRATION_DEMO",
-            "NEXT_PUBLIC_ENABLE_REVIEW_EXPORT",
-            "ALPHA_LAB_DEMO_SEED_ENABLED",
-            "SIGNALS_VALIDATION_ENABLED",
-            "SIGNALS_EXECUTION_HANDOFF_ENABLED",
-            "REPORT_EXPORT_ENABLED",
-        ]:
-            self.assertIn(safe_default, render)
-        self.assertIn("cwd=api_dir", validator)
-        self.assertIn('"-p", "test_stack_contract.py"', validator)
+        data = read_text("infra/render/data.yaml")
+        self.assertEqual(render.count("- type: web\n"), 1)
+        self.assertIn("- type: pserv\n", render)
+        self.assertEqual(render.count("branch: render-redeploy\n"), 2)
+        self.assertIn("healthCheckPath: /api/ready", render)
+        self.assertIn("property: hostport", render)
+        self.assertIn("--check-runtime", render)
+        self.assertNotIn("fromDatabase:", render)
+        self.assertNotIn("RUNTIME_DATABASE_PASSWORD", render)
+        self.assertNotIn(".onrender.com", render)
+        self.assertEqual(data.count("ipAllowList: []"), 2)
 
     def test_release_targets_propagate_dedicated_flags_and_reject_global_labs(self) -> None:
         readiness = read_text("scripts/verify-release-readiness.py")

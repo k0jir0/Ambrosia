@@ -24,11 +24,13 @@ const nextConfig = {
   poweredByHeader: false,
   allowedDevOrigins: ["127.0.0.1"],
   async rewrites() {
-    if (!isDevelopment || configuredApiUrl !== "/api") return [];
+    if (configuredApiUrl !== "/api") return [];
+    const hostPort = process.env.AMBROSIA_API_HOSTPORT;
+    if (!hostPort && !isDevelopment) return []; // AWS routes /api at the edge.
     return [
       {
         source: "/api/:path*",
-        destination: `${localApiUpstream}/:path*`
+        destination: `${hostPort ? `http://${hostPort}` : localApiUpstream}/:path*`
       }
     ];
   },

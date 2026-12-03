@@ -11,7 +11,8 @@ COPY services/api/pyproject.toml services/api/uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
 
 FROM python:3.12.10-slim-bookworm AS runtime
-ARG AMBROSIA_BUILD_SHA=development
+ARG RENDER_GIT_COMMIT=development
+ARG AMBROSIA_BUILD_SHA=${RENDER_GIT_COMMIT}
 ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \

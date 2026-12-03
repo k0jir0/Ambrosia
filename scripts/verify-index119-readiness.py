@@ -34,7 +34,7 @@ REQUIRED_MARKERS = {
     "services/hotpath-rs/src/main.rs": [
         "HOTPATH_REQUIRE_APPROVAL", "approval_not_bound_to_order", "replay_detected",
     ],
-    "render.yaml": ["healthCheckPath: /ready", "ALLOW_INSECURE_DEV_IDENTITY", "sync: false"],
+    "render.yaml": ["healthCheckPath: /api/ready", "ALLOW_INSECURE_DEV_IDENTITY", "sync: false"],
     "apps/web/next.config.mjs": ["Content-Security-Policy", "Strict-Transport-Security"],
     "infra/db/migrations/V0006__production_operations.sql": [
         "durable_job", "security_audit_event", "execution_replay_guard",

@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import os
+import subprocess
+import sys
+from pathlib import Path
 from uuid import uuid4
 
 import psycopg
@@ -40,6 +43,18 @@ def _connection(organization_id: str | None = None):
     finally:
         reset_organization_id(token)
     return connection
+
+
+def test_runtime_can_verify_bootstrap_but_cannot_modify_the_migration_ledger() -> None:
+    script = Path(__file__).resolve().parents[3] / "scripts" / "migrate_database.py"
+    subprocess.run(
+        [sys.executable, str(script), "--check-runtime"], check=True,
+        env={**os.environ, "DATABASE_URL": RUNTIME_DATABASE_URL,
+             "PGOPTIONS": "-c default_transaction_read_only=on"},
+    )
+    with _connection() as connection:
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            connection.execute("DELETE FROM schema_migration WHERE false")
 
 
 def test_runtime_role_fails_closed_and_row_policies_isolate_organizations(monkeypatch) -> None:

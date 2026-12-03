@@ -1,0 +1,18 @@
+# Provision separately so the API never needs the database owner's credentials.
+databases:
+  - name: ambrosia-redeploy-db
+    databaseName: ambrosia_staging
+    user: ambrosia_migrator
+    postgresMajorVersion: "16"
+    region: oregon
+    plan: 0.5c-1g
+    diskSizeGB: 5
+    ipAllowList: []
+
+services:
+  - type: keyvalue
+    name: ambrosia-redeploy-kv
+    region: oregon
+    plan: 256mb
+    ipAllowList: []
+    maxmemoryPolicy: noeviction

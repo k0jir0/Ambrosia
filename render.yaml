@@ -1,222 +1,89 @@
-# Ambrosia Render Deployment Configuration
-#
-# Branch → Environment mapping:
-#   main    → production  (ambrosia-trade-review-api, ambrosia-trade-review-web)
-#   staging → staging     (ambrosia-trade-review-api-staging, ambrosia-trade-review-web-staging)
-#
-# Development branches (feat/*, fix/*, chore/*) do NOT deploy to Render.
-# They are developed locally and merged to staging via PR.
-#
-# Zero-Downtime Strategy:
-#   - Health check (/health) must pass before traffic is routed to new instance
-#   - Old instance drains in-flight requests during shutdown (30s grace)
-#   - Rolling restart: new instance up before old one stops
-#   - Failure threshold: 3 consecutive failures → auto-restart
-#
-# Deploy Hooks (store as GitHub Secrets, never commit):
-#   RENDER_HOOK_PROD_API    - trigger production API deploy
-#   RENDER_HOOK_PROD_WEB    - trigger production Web deploy
-#   RENDER_HOOK_STAGING_API - trigger staging API deploy
-#   RENDER_HOOK_STAGING_WEB - trigger staging Web deploy
-#
-# Get hooks from: Render Dashboard → Service → Settings → Deploy Hooks
-
+# Application Blueprint. Provision infra/render/data.yaml and migrate first.
 services:
-
-  # ============================================================
-  # PRODUCTION SERVICES (branch: main)
-  # ============================================================
-
-  - type: web
-    name: ambrosia-api
-    runtime: python
-    repo: https://github.com/k0jir0/Ambrosia
-    rootDir: services/api
-    branch: main
-    plan: free
-    buildCommand: pip install -r requirements.txt
-    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --timeout-graceful-shutdown 30 --timeout-keep-alive 30
-    healthCheckPath: /ready
+  - type: pserv
+    name: ambrosia-redeploy-api
+    branch: render-redeploy
+    runtime: docker
+    dockerfilePath: ./services/api/Dockerfile
+    dockerContext: .
+    region: oregon
+    plan: 0.5c-512mb
+    autoDeployTrigger: "off"
+    preDeployCommand: python /app/scripts/migrate_database.py --check-runtime
     envVars:
-      - key: PYTHON_VERSION
-        value: 3.12.10
+      - key: PORT
+        value: "8000"
       - key: ENVIRONMENT
-        value: production
-      - key: LOG_LEVEL
-        value: warning
+        value: staging
       - key: REQUIRE_DATABASE
         value: "true"
-      - key: ALPHA_LAB_READ_ENABLED
+      - key: DATABASE_URL
+        sync: false # Internal URL with the restricted runtime login, not the owner.
+      - key: REDIS_URL
+        fromService:
+          name: ambrosia-redeploy-kv
+          type: keyvalue
+          property: connectionString
+      - key: ALLOW_INSECURE_DEV_IDENTITY
         value: "false"
-      - key: ALPHA_LAB_WRITES_ENABLED
-        value: "false"
-      - key: ALPHA_LAB_DEMO_SEED_ENABLED
-        value: "false"
-      - key: SIGNALS_LAB_READ_ENABLED
-        value: "false"
-      - key: SIGNALS_LAB_WRITES_ENABLED
-        value: "false"
-      - key: SIGNALS_VALIDATION_ENABLED
-        value: "false"
-      - key: SIGNALS_EXECUTION_HANDOFF_ENABLED
+      - key: AUTH_TOKEN_PEPPER
+        generateValue: true
+      - key: PUBLIC_WEB_URL
+        sync: false
+      - key: AUTH_EMAIL_MODE
+        value: ses
+      - key: AUTH_EMAIL_FROM
+        sync: false
+      - key: AUTH_SES_IDENTITY_ARN
+        sync: false
+      - key: AUTH_SES_CONFIGURATION_SET
+        sync: false
+      - key: AUTH_SES_PRODUCTION_ACCESS_ENABLED
+        sync: false
+      - key: AWS_REGION
+        sync: false
+      - key: AWS_ACCESS_KEY_ID
+        sync: false
+      - key: AWS_SECRET_ACCESS_KEY
+        sync: false
+      - key: AUTH_ENABLE_ASSISTED_RESET
         value: "false"
       - key: MARKET_INTELLIGENCE_ENABLED
         value: "true"
-      - key: REPORT_EXPORT_ENABLED
+      - key: MARKET_SCANNER_ENABLED
         value: "false"
-      - key: RBAC_ENABLED
-        value: "true"
-      - key: ALLOW_INSECURE_DEV_IDENTITY
-        value: "false"
-      - key: AMBROSIA_API_KEYS_JSON
-        sync: false
-      - key: AMBROSIA_JWT_HS256_SECRET
-        sync: false
-      - key: AMBROSIA_JWT_ISSUER
-        value: ambrosia
-      - key: AMBROSIA_JWT_AUDIENCE
-        value: ambrosia-api
-      - key: MAX_REQUEST_BYTES
-        value: "1048576"
-      - key: RATE_LIMIT_PER_MINUTE
-        value: "300"
-      - key: ALLOWED_ORIGIN_REGEX
-        value: https://(ambrosia-web-c3ax|ambrosia-5aec)\.onrender\.com
-
-  - type: web
-    name: ambrosia-web
-    runtime: node
-    repo: https://github.com/k0jir0/Ambrosia
-    rootDir: .
-    branch: main
-    plan: free
-    buildCommand: corepack prepare pnpm@9.12.0 --activate && pnpm install --frozen-lockfile --force && pnpm build:web
-    startCommand: node index.js
-    envVars:
-      - key: NODE_VERSION
-        value: 20.18.1
-      - key: NEXT_PUBLIC_ENV
-        value: production
-      - key: NEXT_PUBLIC_API_URL
-        value: https://ambrosia-api-69t6.onrender.com
-      - key: NEXT_PUBLIC_ENABLE_LABS
-        value: "false"
-      - key: NEXT_PUBLIC_ENABLE_MARKET_SCANNER
-        value: "false"
-      - key: NEXT_PUBLIC_ENABLE_MARKET_INTELLIGENCE
-        value: "true"
-      - key: NEXT_PUBLIC_ENABLE_MARKET_SCANNER_PROMOTION
-        value: "false"
-      - key: NEXT_PUBLIC_ENABLE_OPERATIONS
-        value: "false"
-      - key: NEXT_PUBLIC_ENABLE_CALIBRATION
-        value: "false"
-      - key: NEXT_PUBLIC_ENABLE_CALIBRATION_DEMO
-        value: "false"
-      - key: NEXT_PUBLIC_ENABLE_REVIEW_EXPORT
-        value: "false"
-      - key: NEXT_PUBLIC_ENABLE_ALPHA_LAB
-        value: "false"
-      - key: NEXT_PUBLIC_ENABLE_SIGNALS_LAB
-        value: "false"
-      - key: NEXT_PUBLIC_ENABLE_CLI_DESIGN
-        value: "false"
-
-  # ============================================================
-  # STAGING SERVICES (branch: staging)
-  # ============================================================
-
-  - type: web
-    name: ambrosia-api-staging
-    runtime: python
-    repo: https://github.com/k0jir0/Ambrosia
-    rootDir: services/api
-    branch: staging
-    plan: free
-    buildCommand: pip install -r requirements.txt
-    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --timeout-graceful-shutdown 30 --timeout-keep-alive 30
-    healthCheckPath: /ready
-    envVars:
-      - key: PYTHON_VERSION
-        value: 3.12.10
-      - key: ENVIRONMENT
-        value: staging
-      - key: LOG_LEVEL
-        value: info
-      - key: REQUIRE_DATABASE
-        value: "true"
-      - key: ALPHA_LAB_READ_ENABLED
-        value: "false"
-      - key: ALPHA_LAB_WRITES_ENABLED
-        value: "false"
-      - key: ALPHA_LAB_DEMO_SEED_ENABLED
-        value: "false"
-      - key: SIGNALS_LAB_READ_ENABLED
-        value: "false"
-      - key: SIGNALS_LAB_WRITES_ENABLED
-        value: "false"
-      - key: SIGNALS_VALIDATION_ENABLED
-        value: "false"
-      - key: SIGNALS_EXECUTION_HANDOFF_ENABLED
-        value: "false"
-      - key: MARKET_INTELLIGENCE_ENABLED
+      - key: SELECTIVE_INTEGRATION_ENFORCED
         value: "true"
       - key: REPORT_EXPORT_ENABLED
         value: "false"
-      - key: RBAC_ENABLED
-        value: "true"
-      - key: ALLOW_INSECURE_DEV_IDENTITY
+      - key: OLLAMA_REVIEW_BRIDGE_ENABLED
         value: "false"
-      - key: AMBROSIA_API_KEYS_JSON
-        sync: false
-      - key: AMBROSIA_JWT_HS256_SECRET
-        sync: false
-      - key: AMBROSIA_JWT_ISSUER
-        value: ambrosia-staging
-      - key: AMBROSIA_JWT_AUDIENCE
-        value: ambrosia-api
-      - key: MAX_REQUEST_BYTES
-        value: "1048576"
-      - key: RATE_LIMIT_PER_MINUTE
-        value: "600"
-      - key: ALLOWED_ORIGIN_REGEX
-        value: https://ambrosia-web-staging\.onrender\.com
 
   - type: web
-    name: ambrosia-web-staging
+    name: ambrosia-redeploy-web
+    branch: render-redeploy
     runtime: node
-    repo: https://github.com/k0jir0/Ambrosia
-    rootDir: .
-    branch: staging
-    plan: free
-    buildCommand: corepack prepare pnpm@9.12.0 --activate && pnpm install --frozen-lockfile --force && pnpm build:web
-    startCommand: node index.js
+    region: oregon
+    plan: 0.5c-512mb
+    autoDeployTrigger: "off"
+    buildCommand: >-
+      corepack pnpm install --frozen-lockfile --prod=false --filter @ambrosia/web... &&
+      NEXT_PUBLIC_BUILD_SHA="$RENDER_GIT_COMMIT" NEXT_PUBLIC_SITE_URL="$RENDER_EXTERNAL_URL" corepack pnpm --filter @ambrosia/web build &&
+      cp -R apps/web/public apps/web/.next/standalone/apps/web/ &&
+      cp -R apps/web/.next/static apps/web/.next/standalone/apps/web/.next/
+    startCommand: HOSTNAME=0.0.0.0 node apps/web/.next/standalone/apps/web/server.js
+    healthCheckPath: /api/ready
     envVars:
       - key: NODE_VERSION
-        value: 20.18.1
-      - key: NEXT_PUBLIC_ENV
-        value: staging
-      - key: NEXT_PUBLIC_API_URL
-        value: https://ambrosia-api-staging.onrender.com
-      - key: NEXT_PUBLIC_ENABLE_LABS
-        value: "false"
-      - key: NEXT_PUBLIC_ENABLE_MARKET_SCANNER
+        value: "22"
+      - key: SKIP_INSTALL_DEPS
         value: "true"
+      - key: NEXT_PUBLIC_API_BASE_URL
+        value: /api
+      - key: AMBROSIA_API_HOSTPORT
+        fromService:
+          name: ambrosia-redeploy-api
+          type: pserv
+          property: hostport
       - key: NEXT_PUBLIC_ENABLE_MARKET_INTELLIGENCE
-        value: "true"
-      - key: NEXT_PUBLIC_ENABLE_MARKET_SCANNER_PROMOTION
-        value: "false"
-      - key: NEXT_PUBLIC_ENABLE_OPERATIONS
-        value: "false"
-      - key: NEXT_PUBLIC_ENABLE_CALIBRATION
-        value: "false"
-      - key: NEXT_PUBLIC_ENABLE_CALIBRATION_DEMO
-        value: "false"
-      - key: NEXT_PUBLIC_ENABLE_REVIEW_EXPORT
-        value: "false"
-      - key: NEXT_PUBLIC_ENABLE_ALPHA_LAB
-        value: "false"
-      - key: NEXT_PUBLIC_ENABLE_SIGNALS_LAB
-        value: "false"
-      - key: NEXT_PUBLIC_ENABLE_CLI_DESIGN
         value: "true"

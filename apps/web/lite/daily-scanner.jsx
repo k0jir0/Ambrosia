@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Panel, SectionTitle } from "../src/components/ui";
-import { dailySymbols, dailyUrl, readDailyBars } from "../src/lib/daily-market";
+import { dailySymbols, dailyUrl } from "../src/lib/daily-market";
+import { observedDailyFeed } from "./feed-check";
 import { scanDailyWatchlist } from "../src/lib/daily-scanner";
 import { WATCHLISTS } from "../src/lib/scanner-watchlists";
 import Link from "./link";
@@ -35,6 +36,7 @@ export function LiteScanner() {
   const [request, setRequest] = useState(initialRequest);
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
+  const [checkIssue, setCheckIssue] = useState("");
   const universe = watchlist === "custom" ? custom.split(/[\s,]+/).filter(Boolean) :
     watchlist === "covered" ? dailySymbols : WATCHLISTS[watchlist].universe;
   const busy = !result && !error;
@@ -43,8 +45,13 @@ export function LiteScanner() {
     let active = true;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(new Error("Daily feed timed out.")), 15000);
-    scanDailyWatchlist(request, symbol => readDailyBars(symbol, controller.signal))
-      .then(value => { if (active) setResult(value); }, reason => { if (active) setError(reason.message); })
+    const feed = observedDailyFeed(controller.signal);
+    scanDailyWatchlist(request, feed.read)
+      .then(value => {
+        if (!active) return;
+        setCheckIssue(feed.save("scanner"));
+        setResult(value);
+      }, reason => { if (active) setError(reason.message); })
       .finally(() => clearTimeout(timer));
     return () => { active = false; clearTimeout(timer); controller.abort(); };
   }, [request]);
@@ -84,6 +91,7 @@ export function LiteScanner() {
       <SectionTitle eyebrow="Ranked output" title="Candidate list"/>
       {busy && <p role="status">Scanning daily closes...</p>}
       {error && <p role="alert">{error}</p>}
+      {checkIssue && <p role="alert">{checkIssue}</p>}
       {result && <>
         <p role="status" className="my-2">{result.totalScanned} ticker{result.totalScanned === 1 ? "" : "s"} scanned · {result.candidates.length} candidate{result.candidates.length === 1 ? "" : "s"}</p>
         {result.candidates.length ? <ol aria-label="Ranked candidates" className="space-y-2">

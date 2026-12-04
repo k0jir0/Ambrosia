@@ -12,6 +12,7 @@ import { WorkspaceFrame } from "../../src/components/app-shell";
 import { NewReviewFlow } from "../../src/modules/adversarial-review/intake/new-review-flow";
 import { LiteMarket } from "../daily-market";
 import { LiteScanner } from "../daily-scanner";
+import { LiteOperations } from "../operations";
 import { JournalHistory, LocalPacket } from "../journal-ui";
 import { accountRoutes, LiteAccount } from "../account";
 import { currentIdentity, sessionKey } from "../firebase-auth.mjs";
@@ -85,7 +86,7 @@ export default function Page({ route, preview }) {
     {identityIssue && <p role="alert" className="lite-notice lite-error">{identityIssue} <button type="button" onClick={signOut}>Clear sign-in state</button></p>}
     {Public ? <Public/> : accountRoutes.includes(route) ? <LiteAccount key={route} route={route} ready={Boolean(params) && !identityIssue} identity={identity} onExit={signOut}/> :
       account ? readOnly : <WorkspaceFrame pathname={`/${route}`} name="Personal workspace" detail={identity?.email ?? "On-device decision journal"} role="local" local onExit={() => location.assign("/")}>
-      {Active ? <Active/> : route === "market-scanner" ? <LiteScanner/> : route === "markets/AAPL" ? <LiteMarket params={params}/> :
+      {Active ? <Active/> : route === "operations" ? <LiteOperations/> : route === "market-scanner" ? <LiteScanner/> : route === "markets/AAPL" ? <LiteMarket params={params}/> :
         route === "review/new" ? (params && <NewReviewFlow localOnly initialParams={params}/>) :
         route === "review/packet" ? (params && <LocalPacket id={params.id}/>) : readOnly}
     </WorkspaceFrame>}</>;

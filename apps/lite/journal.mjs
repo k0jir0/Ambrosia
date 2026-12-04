@@ -101,6 +101,16 @@ export function readJournal(storage) {
   return raw === null ? [] : decode(raw);
 }
 
+export function journalDiagnostics(storage) {
+  const raw = storage.getItem(storageKey);
+  const reviews = raw === null ? [] : decode(raw);
+  return {
+    bytes: raw === null ? 0 : new Blob([raw]).size,
+    reviews: reviews.length,
+    awaitingDecision: reviews.filter(review => review.decision === null).length,
+  };
+}
+
 export function updateJournal(storage, change) {
   const next = change(readJournal(storage));
   storage.setItem(storageKey, encode(next));

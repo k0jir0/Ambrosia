@@ -46,6 +46,17 @@ filters. **Create Review** carries the ticker, thesis and dated source into loca
 intake. Background jobs, signal validation and promotion require the full-stack
 services and are not offered in Lite.
 
+**Operations** (`/operations/`, also `/advanced/` and `/platform/`) shows this
+browser's workspace diagnostics. **Refresh** rereads the journal, reports its
+byte count against the 2 MiB limit, and counts saved reviews and reviews awaiting
+a decision. Market Scanner and Market Intelligence each keep their latest
+completed feed check locally: timestamp and counts of covered files attempted
+and loaded, not tickers, account details or journal contents. A run with no
+covered tickers leaves the previous observation unchanged. These observations are
+not live uptime or freshness checks. Operations makes no network requests for
+diagnostics. Server health, jobs, centralized alerts and runtime metrics are not
+deployed in Lite.
+
 On a saved packet, **Run next checkpoint** advances one local check. **Run guided
 demo** prepares the remaining checks until human input is needed. Inspect the
 source pointer, counterargument, disconfirming test and risk questions, set your

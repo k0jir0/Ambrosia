@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { MarketIntelligencePage } from "../src/components/market-intelligence-page";
-import { dailySymbols, readDailyBars } from "../src/lib/daily-market";
+import { dailySymbols } from "../src/lib/daily-market";
+import { observedDailyFeed } from "./feed-check";
 import { normalizeCompareSymbols, normalizeMarketTicker } from "../src/lib/market-intelligence";
 import Link from "./link";
 
@@ -26,7 +27,8 @@ function DailyWorkspace({ ticker, compare }) {
     const symbols = basket.split(",");
     const timeout = setTimeout(() => controller.abort(), 15000);
     let active = true;
-    Promise.allSettled(symbols.map(s => readDailyBars(s, controller.signal))).then(values => {
+    const feed = observedDailyFeed(controller.signal);
+    Promise.allSettled(symbols.map(feed.read)).then(values => {
       clearTimeout(timeout);
       if (!active) return;
       const series = {}, errors = [];
@@ -34,13 +36,14 @@ function DailyWorkspace({ ticker, compare }) {
         if (value.status === "fulfilled") series[symbols[i]] = value.value;
         else errors.push(`${symbols[i]}: ${controller.signal.aborted ? "Request timed out." : value.reason.message}`);
       });
-      setResult({ primary: series[ticker], series, symbols, errors });
+      setResult({ primary: series[ticker], series, symbols, errors, checkIssue: feed.save("markets") });
     });
     return () => { active = false; clearTimeout(timeout); controller.abort(); };
   }, [ticker, basket, attempt]);
   function retry() { setResult(null); setAttempt(n => n + 1); }
   if (!result) return <p className="panel p-5" role="status">Loading {ticker} daily market data…</p>;
   return <>
+    {result.checkIssue && <p className="panel mb-3 p-4" role="alert">{result.checkIssue}</p>}
     {result.errors.length > 0 && <div className="panel mb-3 p-4" role="alert">
       <p>Daily data unavailable. {result.errors.join(" ")}</p>
       <button type="button" className="underline" onClick={retry}>Retry market data</button> · <Link href="/markets/AAPL">Open AAPL</Link>

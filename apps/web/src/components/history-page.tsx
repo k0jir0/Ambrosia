@@ -12,7 +12,7 @@ import { Badge, Panel, SectionTitle } from "./ui";
 
 const OUTCOME_LOOKUP = ["won", "lost", "pending"] as const;
 
-export function HistoryPage() {
+export function HistoryPage({ localOnly = false, children }: { localOnly?: boolean; children?: React.ReactNode } = {}) {
   const calibrationEnabled = isFeatureEnabled("calibration");
   const { reviews, source, loading } = useReviewArchive();
   const [query, setQuery] = useState("");
@@ -28,7 +28,7 @@ export function HistoryPage() {
   const rows = useMemo(() => {
     return reviews
       .map((review, index) => {
-        const outcome = OUTCOME_LOOKUP[index % OUTCOME_LOOKUP.length];
+        const outcome = localOnly ? "pending" : OUTCOME_LOOKUP[index % OUTCOME_LOOKUP.length];
         const ret = outcome === "won" ? `+${(1.2 + index * 0.4).toFixed(1)}%` : outcome === "lost" ? `-${(0.8 + index * 0.3).toFixed(1)}%` : "-";
         return { ...review, outcome, ret };
       })
@@ -39,10 +39,10 @@ export function HistoryPage() {
         if (decisionFilter !== "all" && (row.decisionState ?? "pending") !== decisionFilter) return false;
         if (tickerFilter !== "all" && row.ticker !== tickerFilter) return false;
         if (outcomeFilter !== "all" && row.outcome !== outcomeFilter) return false;
-        if (row.confidence < minConfidence) return false;
+        if (!localOnly && row.confidence < minConfidence) return false;
         return true;
       });
-  }, [decisionFilter, minConfidence, outcomeFilter, query, reviews, tickerFilter]);
+  }, [decisionFilter, localOnly, minConfidence, outcomeFilter, query, reviews, tickerFilter]);
 
   const winRate = rows.length === 0 ? 0 : Math.round((rows.filter((row) => row.outcome === "won").length / rows.length) * 100);
 
@@ -68,7 +68,8 @@ export function HistoryPage() {
           <button
             type="button"
             onClick={() => void seedDemoArchive()}
-            disabled={seeding}
+            disabled={localOnly || seeding}
+            title={localOnly ? "Seeding a team archive requires the full-stack service." : undefined}
             className="focus-ring inline-flex items-center gap-2 rounded-md bg-teal px-3 py-2 text-sm font-semibold text-fog disabled:opacity-60"
           >
             {seeding ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Database className="h-4 w-4" />}
@@ -89,14 +90,14 @@ export function HistoryPage() {
           <SelectFilter label="Outcome" value={outcomeFilter} onChange={setOutcomeFilter} options={["all", "won", "lost", "pending"]} />
 
           <label>
-            <span className="mb-1 block text-xs text-ink/60">Min confidence: {minConfidence}%</span>
-            <input type="range" min={40} max={100} value={minConfidence} onChange={(event) => setMinConfidence(Number(event.target.value))} className="focus-ring w-full" />
+            <span className="mb-1 block text-xs text-ink/60">{localOnly ? "Confidence: not scored" : `Min confidence: ${minConfidence}%`}</span>
+            <input type="range" min={40} max={100} disabled={localOnly} value={minConfidence} onChange={(event) => setMinConfidence(Number(event.target.value))} className="focus-ring w-full" />
           </label>
         </div>
       </Panel>
 
       <Panel className="p-4 text-sm text-ink/70">
-        Showing {rows.length} of {reviews.length} | Filtered win rate: <span className="font-semibold text-teal">{winRate}%</span> | Source: {loading ? "syncing" : source}
+        Showing {rows.length} of {reviews.length} | {localOnly ? "Outcomes and returns are not measured in Lite." : <>Filtered win rate: <span className="font-semibold text-teal">{winRate}%</span></>} | Source: {loading ? "syncing" : source}
         {seedMessage ? <span className="ml-2 text-teal">{seedMessage}</span> : null}
       </Panel>
 
@@ -114,6 +115,7 @@ export function HistoryPage() {
             </tr>
           </thead>
           <tbody>
+            {localOnly && rows.length === 0 && <tr><td colSpan={7} className="p-4 text-ink/65">{reviews.length ? "No matching reviews." : "No saved reviews yet."}</td></tr>}
             {rows.map((row) => (
               <tr key={row.id} className="hover:bg-white/5">
                 <td className="border-b border-line/70 px-3 py-3">{new Date(row.createdAt).toLocaleDateString()}</td>
@@ -121,7 +123,7 @@ export function HistoryPage() {
                   <Badge tone="info">{row.ticker}</Badge>
                 </td>
                 <td className="border-b border-line/70 px-3 py-3 uppercase">{row.decisionState ?? "pending"}</td>
-                <td className="border-b border-line/70 px-3 py-3">{row.confidence}%</td>
+                <td className="border-b border-line/70 px-3 py-3">{localOnly ? "Not scored" : `${row.confidence}%`}</td>
                 <td className="border-b border-line/70 px-3 py-3">
                   <Badge tone={row.outcome === "won" ? "good" : row.outcome === "lost" ? "bad" : "neutral"}>{row.outcome.toUpperCase()}</Badge>
                 </td>
@@ -132,7 +134,7 @@ export function HistoryPage() {
                       Open
                     </Link>
                     {row.outcome === "pending" ? (
-                      <button type="button" className="focus-ring rounded-md border border-amber/40 px-2 py-1 text-xs text-amber">
+                      <button type="button" disabled={localOnly} className="focus-ring rounded-md border border-amber/40 px-2 py-1 text-xs text-amber">
                         Record
                       </button>
                     ) : null}
@@ -151,7 +153,7 @@ export function HistoryPage() {
         </p>
       </Panel>
 
-      <section className="grid gap-4 xl:grid-cols-2">
+      {localOnly ? children : <><section className="grid gap-4 xl:grid-cols-2">
         <PacketLibraryPanel />
         <ReviewArchivePanel />
       </section>
@@ -162,7 +164,7 @@ export function HistoryPage() {
         </button>
       </Panel>
 
-      {calibrationEnabled ? <CalibrationPage /> : null}
+      {calibrationEnabled ? <CalibrationPage /> : null}</>}
     </div>
   );
 }

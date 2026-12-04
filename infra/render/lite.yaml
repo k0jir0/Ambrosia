@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: ambrosia-lite
+    runtime: static
+    branch: ambrosia-lite
+    buildCommand: pnpm --filter @ambrosia/web install --frozen-lockfile --prod=false && node apps/lite/build.mjs
+    staticPublishPath: ./apps/lite/out
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: SKIP_INSTALL_DEPS
+        value: "true"
+      - key: NEXT_PUBLIC_FIREBASE_API_KEY
+        sync: false
+    headers:
+      - path: /*
+        name: Content-Security-Policy
+        value: "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src https://identitytoolkit.googleapis.com/v1/; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+      - path: /*
+        name: Referrer-Policy
+        value: no-referrer
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff

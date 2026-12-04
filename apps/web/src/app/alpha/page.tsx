@@ -10,7 +10,7 @@ import { constrainSignal, getApiBaseUrl, getSignalsProgramMetrics, listSignalPol
 
 export default function AlphaPage() {
   const apiBaseUrl = getApiBaseUrl();
-  const [status, setStatus] = useState<RouteStatus>("loading");
+  const [status, setStatus] = useState<RouteStatus>(process.env.NEXT_PUBLIC_STATIC_DESIGN === "true" ? "empty" : "loading");
   const [message, setMessage] = useState<string>("Loading alpha surfaces...");
   const [hypotheses, setHypotheses] = useState<Array<Record<string, unknown>>>([]);
   const [signals, setSignals] = useState<Array<Record<string, unknown>>>([]);

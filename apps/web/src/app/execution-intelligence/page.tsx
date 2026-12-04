@@ -6,7 +6,7 @@ import { RouteLoading, RouteNotice, RouteStatusBadge, type RouteStatus } from "@
 import { fetchControlPlane, mapStatus, numberOrFallback, textOrFallback } from "@/lib/index84-control-plane";
 
 export default function ExecutionIntelligencePage() {
-  const [status, setStatus] = useState<RouteStatus>("loading");
+  const [status, setStatus] = useState<RouteStatus>(process.env.NEXT_PUBLIC_STATIC_DESIGN === "true" ? "empty" : "loading");
   const [message, setMessage] = useState<string>("Loading warm-path events...");
   const [events, setEvents] = useState<Array<Record<string, unknown>>>([]);
 

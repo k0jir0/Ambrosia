@@ -294,6 +294,7 @@ export async function recordProductEvent(
     properties?: Record<string, string | number | boolean | null>;
   } = {},
 ): Promise<boolean> {
+  if (process.env.NEXT_PUBLIC_STATIC_DESIGN === "true") return false;
   try {
     const sessionKey = "ambrosia.analytics.session";
     let sessionId = window.sessionStorage.getItem(sessionKey);

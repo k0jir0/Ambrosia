@@ -178,11 +178,28 @@ function actionableApiError(error: unknown): string {
   return error instanceof Error ? error.message : "Unknown request failure";
 }
 
-export function Workbench({ initialReviewId }: { initialReviewId?: string } = {}) {
+type JournalWorkbench = {
+  review: TradeReview;
+  reviews: TradeReview[];
+  rationale: string;
+  hasConfidence: boolean;
+  onSelectReview: (id: string) => void;
+  onDecision: (state: DecisionState, rationale?: string) => void;
+  onConfidenceChange: (confidence: number) => void;
+};
+
+function ServerControls({ local, children }: { local: boolean; children: React.ReactNode }) {
+  return local ? <fieldset disabled className="contents" aria-label="Requires the full-stack service">{children}</fieldset> : <>{children}</>;
+}
+
+export function Workbench({ initialReviewId, journal }: { initialReviewId?: string; journal?: JournalWorkbench } = {}) {
+  const local = journal !== undefined;
   const governedReportExportEnabled = isFeatureEnabled("review-export");
-  const [reviews, setReviews] = useState<TradeReview[]>(() => mergeReviews(getLocalReviews(), sampleReviews));
+  const [accountReviews, setReviews] = useState<TradeReview[]>(() => local ? [] : mergeReviews(getLocalReviews(), sampleReviews));
+  const reviews = journal?.reviews ?? accountReviews;
   const [packetIdsByReviewId, setPacketIdsByReviewId] = useState<Record<string, string>>({});
   const [activeId, setActiveId] = useState(() => {
+    if (journal) return journal.review.id;
     const initialReviews = mergeReviews(getLocalReviews(), sampleReviews);
     return initialReviewId && initialReviews.some((review) => review.id === initialReviewId) ? initialReviewId : initialReviews[0]?.id ?? "";
   });
@@ -195,7 +212,7 @@ export function Workbench({ initialReviewId }: { initialReviewId?: string } = {}
   const [activePacketData, setActivePacketData] = useState<DecisionPacket | null>(null);
   const [reportArtifact, setReportArtifact] = useState<ReportArtifact | null>(null);
   const [reportDiff, setReportDiff] = useState<ReportDiff | null>(null);
-  const [providerMode, setProviderMode] = useState<ProviderMode>("hybrid");
+  const [providerMode, setProviderMode] = useState<ProviderMode>(local ? "deterministic" : "hybrid");
   const [ollamaModelPolicies, setOllamaModelPolicies] = useState<OllamaModelPolicy[]>([]);
   const [selectedOllamaDigest, setSelectedOllamaDigest] = useState("");
   const [ollamaWorkerReadiness, setOllamaWorkerReadiness] = useState<OllamaWorkerReadiness | null>(null);
@@ -204,11 +221,12 @@ export function Workbench({ initialReviewId }: { initialReviewId?: string } = {}
   const [runbookState, setRunbookState] = useState<RunbookRunState>({
     status: "idle",
     currentStepId: null,
-    message: "Ready to run the next checkpoint."
+    message: local ? "Browser journal: inspect deterministic prompts and record your decision. Live providers and server actions are unavailable." : "Ready to run the next checkpoint."
   });
-  const activeReview = reviews.find((review) => review.id === activeId) ?? reviews[0];
+  const activeReview = journal?.review ?? reviews.find((review) => review.id === activeId) ?? reviews[0];
 
   useEffect(() => {
+    if (local) return;
     let cancelled = false;
     Promise.all([getProviderStatus(), getDeploymentCapabilities()])
       .then(([status]) => {
@@ -230,10 +248,10 @@ export function Workbench({ initialReviewId }: { initialReviewId?: string } = {}
         }
       });
     return () => { cancelled = true; };
-  }, []);
+  }, [local]);
 
   useEffect(() => {
-    if (!selectedOllamaDigest) return;
+    if (local || !selectedOllamaDigest) return;
     let cancelled = false;
     getProviderStatus(selectedOllamaDigest)
       .then((status) => {
@@ -243,9 +261,10 @@ export function Workbench({ initialReviewId }: { initialReviewId?: string } = {}
         if (!cancelled) setOllamaWorkerReadiness(null);
       });
     return () => { cancelled = true; };
-  }, [selectedOllamaDigest]);
+  }, [local, selectedOllamaDigest]);
 
   useEffect(() => {
+    if (local) return;
     let cancelled = false;
     loadReviewArchive()
       .then(async ({ reviews: archiveReviews }) => {
@@ -268,9 +287,10 @@ export function Workbench({ initialReviewId }: { initialReviewId?: string } = {}
     return () => {
       cancelled = true;
     };
-  }, [initialReviewId]);
+  }, [initialReviewId, local]);
 
   useEffect(() => {
+    if (local) return;
     let cancelled = false;
     setLiveMarketData(null);
     setActivePacketData(null);
@@ -303,9 +323,10 @@ export function Workbench({ initialReviewId }: { initialReviewId?: string } = {}
     return () => {
       cancelled = true;
     };
-  }, [activeId]);
+  }, [activeId, local]);
 
   useEffect(() => {
+    if (local) return;
     const packetId = packetIdsByReviewId[activeId] ?? (activeId ? `pkt-${activeId}` : "");
     if (!packetId) return;
     const savedId = window.localStorage.getItem(`ambrosia:ollama-operation:${packetId}`);
@@ -313,7 +334,7 @@ export function Workbench({ initialReviewId }: { initialReviewId?: string } = {}
     getAgentOperation(savedId).then(setAgentOperation).catch(() => {
       window.localStorage.removeItem(`ambrosia:ollama-operation:${packetId}`);
     });
-  }, [activeId, packetIdsByReviewId]);
+  }, [activeId, local, packetIdsByReviewId]);
 
   useEffect(() => {
     if (!agentOperation || TERMINAL_AGENT_OPERATION_STATES.has(agentOperation.state)) return;
@@ -380,6 +401,7 @@ export function Workbench({ initialReviewId }: { initialReviewId?: string } = {}
   }, [initialReviewId, reviews]);
 
   useEffect(() => {
+    if (local) return;
     const signalId = activeAlphaLink?.signalId;
     const apiBaseUrl = getApiBaseUrl();
     if (!signalId || !apiBaseUrl) {
@@ -408,7 +430,7 @@ export function Workbench({ initialReviewId }: { initialReviewId?: string } = {}
     return () => {
       cancelled = true;
     };
-  }, [activeAlphaLink]);
+  }, [activeAlphaLink, local]);
 
   const recentReviews = useMemo(() => reviews.slice(0, 4), [reviews]);
 
@@ -1298,6 +1320,12 @@ export function Workbench({ initialReviewId }: { initialReviewId?: string } = {}
   }
 
   async function exportCurrentReport() {
+    if (journal) {
+      const report = buildLocalReportArtifact(activeReview, null, journal);
+      downloadReportArtifact(report);
+      setActionFeedback({ tone: "good", message: "Local Markdown download requested. This is not a verified server report." });
+      return;
+    }
     if (reportArtifact) {
       downloadReportArtifact(reportArtifact);
       setActionFeedback({ tone: "good", message: "Report export started." });
@@ -1388,8 +1416,8 @@ export function Workbench({ initialReviewId }: { initialReviewId?: string } = {}
   }, [activeAlphaLink?.signalId, activeAlphaLink?.signalVersion, activePacketData, activeReview.validation.status]);
 
   const integrationKpis = useMemo(() => {
-    const reviewLinks = listReviewAlphaLinks();
-    const writebacks = listAlphaWritebacks();
+    const reviewLinks = local ? {} : listReviewAlphaLinks();
+    const writebacks = local ? {} : listAlphaWritebacks();
     const linkedReviewCount = reviews.filter((review) => Boolean(reviewLinks[review.id])).length;
     const totalReviews = reviews.length;
     const linkedCoveragePct = totalReviews > 0 ? Math.round((linkedReviewCount / totalReviews) * 100) : 0;
@@ -1407,16 +1435,17 @@ export function Workbench({ initialReviewId }: { initialReviewId?: string } = {}
       objectWritebackCount,
       outcomeWritebackCount
     };
-  }, [reviews]);
+  }, [local, reviews]);
 
   return (
     <main className="min-h-screen pb-10 text-ink">
       <div className="mx-auto max-w-[1500px] space-y-4">
         <TopBar review={activeReview} />
         {activeAlphaLink ? <LinkedAlphaPanel link={activeAlphaLink} references={researchReferences} /> : null}
-        <IntegrationKpiPanel metrics={integrationKpis} />
+        <IntegrationKpiPanel metrics={integrationKpis} local={local} />
         {actionFeedback ? <FeedbackBanner feedback={actionFeedback} /> : null}
         <RunbookStrip
+          local={local}
           review={activeReview}
           packet={activePacketData}
           steps={runbookSteps}
@@ -1437,8 +1466,8 @@ export function Workbench({ initialReviewId }: { initialReviewId?: string } = {}
         />
 
         <div className="grid gap-4 xl:grid-cols-[minmax(260px,0.9fr)_minmax(360px,1.35fr)_minmax(280px,0.85fr)]">
-          <ContextPanel review={activeReview} recentReviews={recentReviews} onSelectReview={setActiveId} />
-          <AnalysisFeed
+          <ContextPanel review={activeReview} recentReviews={recentReviews} onSelectReview={journal?.onSelectReview ?? setActiveId} />
+          <ServerControls local={local}><AnalysisFeed
             review={activeReview}
             packet={activePacketData}
             activeAction={activeAction}
@@ -1454,8 +1483,8 @@ export function Workbench({ initialReviewId }: { initialReviewId?: string } = {}
             onPrepareBacktest={() => runAction("Prepare backtest", prepareBacktest)}
             onDeriveConfidence={() => runAction("Derive confidence", deriveConfidenceFromMarket)}
             onRunSelectiveIntegration={() => runAction("Selective integration", runSelectiveIntegration)}
-          />
-          <MarketAndRiskPanel
+          /></ServerControls>
+          <ServerControls local={local}><MarketAndRiskPanel
             review={activeReview}
             packet={activePacketData}
             marketData={liveMarketData}
@@ -1463,19 +1492,21 @@ export function Workbench({ initialReviewId }: { initialReviewId?: string } = {}
             onRefresh={() => runAction("Refresh metrics", refreshMarketMetrics)}
             onEvaluateRisk={() => runAction("Evaluate risk", evaluateRisk)}
             onRecordOutcome={() => runAction("Record outcome", recordOutcomeForDecision)}
-          />
+          /></ServerControls>
         </div>
 
         <DecisionStrip
           review={activeReview}
           activeAction={activeAction}
-          onConfidenceChange={updateConfidence}
-          onDecision={(decisionState, rationale) => updateDecision(decisionState, rationale, softPolicySuggestedDecision, pursueGateViolations)}
+          onConfidenceChange={journal?.onConfidenceChange ?? updateConfidence}
+          hasConfidence={journal?.hasConfidence}
+          journalRationale={journal?.rationale}
+          onDecision={journal?.onDecision ?? ((decisionState, rationale) => updateDecision(decisionState, rationale, softPolicySuggestedDecision, pursueGateViolations))}
           suggestedDecision={softPolicySuggestedDecision}
           advisoryReasons={softPolicyReasons}
           pursueGateViolations={pursueGateViolations}
         />
-        <SignalDecisionProposalPanel
+        <ServerControls local={local}><SignalDecisionProposalPanel
           review={activeReview}
           link={activeAlphaLink}
           packet={activePacketData}
@@ -1483,7 +1514,7 @@ export function Workbench({ initialReviewId }: { initialReviewId?: string } = {}
           alphaDecay={activeAlphaDecay}
           pursueGateViolations={pursueGateViolations}
           onConfirm={confirmSignalDecisionProposal}
-        />
+        /></ServerControls>
       </div>
     </main>
   );
@@ -1756,8 +1787,9 @@ function LinkedAlphaPanel({ link, references }: { link: ReviewAlphaLink; referen
 }
 
 function IntegrationKpiPanel({
-  metrics
+  metrics, local
 }: {
+  local: boolean;
   metrics: {
     linkedCoveragePct: number;
     linkedReviewCount: number;
@@ -1776,7 +1808,7 @@ function IntegrationKpiPanel({
         <ContextMetric label="Decision overrides" value={String(metrics.decisionOverrideCount)} />
         <ContextMetric label="Objects with writeback" value={String(metrics.objectWritebackCount)} />
         <ContextMetric label="Outcome writebacks" value={String(metrics.outcomeWritebackCount)} />
-        <ContextMetric label="Governance mode" value="linked" />
+        <ContextMetric label="Governance mode" value={local ? "Local journal" : "linked"} />
       </div>
     </Panel>
   );
@@ -1800,6 +1832,7 @@ function FeedbackBanner({ feedback }: { feedback: { tone: "neutral" | "good" | "
 }
 
 function RunbookStrip({
+  local,
   review,
   packet,
   steps,
@@ -1818,6 +1851,7 @@ function RunbookStrip({
   onRunGuided,
   onExportReport
 }: {
+  local: boolean;
   review: TradeReview;
   packet: DecisionPacket | null;
   steps: RunbookStep[];
@@ -1863,7 +1897,7 @@ function RunbookStrip({
             <select
               aria-label="Provider mode"
               value={providerMode}
-              disabled={Boolean(activeAction)}
+              disabled={local || Boolean(activeAction)}
               onChange={(event) => onProviderModeChange(event.target.value as ProviderMode)}
               className="focus-ring rounded-md border border-line bg-fog px-2 py-1 text-xs font-semibold text-slate-200 disabled:cursor-not-allowed disabled:opacity-50"
             >
@@ -1896,7 +1930,7 @@ function RunbookStrip({
           <button
             type="button"
             onClick={onRunNext}
-            disabled={Boolean(activeAction) || !nextStep || (providerMode === "ollama" && nextStep.id === "agents" && (!selectedOllamaDigest || !ollamaWorkerReadiness?.ready))}
+            disabled={local || Boolean(activeAction) || !nextStep || (providerMode === "ollama" && nextStep.id === "agents" && (!selectedOllamaDigest || !ollamaWorkerReadiness?.ready))}
             className="focus-ring rounded-md bg-teal px-3 py-2 text-xs font-semibold text-fog transition hover:bg-teal/90 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {activeAction === "Run next checkpoint" ? "Running..." : nextStep ? "Run next checkpoint" : "Runbook complete"}
@@ -1907,7 +1941,7 @@ function RunbookStrip({
           <button
             type="button"
             onClick={onRunGuided}
-            disabled={Boolean(activeAction) || !nextStep}
+            disabled={local || Boolean(activeAction) || !nextStep}
             className="focus-ring rounded-md border border-line bg-fog/70 px-3 py-2 text-xs font-semibold text-slate-200 transition hover:border-teal/50 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {activeAction === "Run guided demo" ? "Running..." : "Run guided demo"}
@@ -2380,20 +2414,28 @@ function DecisionStrip({
   onDecision,
   suggestedDecision,
   advisoryReasons,
-  pursueGateViolations
+  pursueGateViolations,
+  journalRationale,
+  hasConfidence = true
 }: {
   review: TradeReview;
   activeAction: string | null;
   onConfidenceChange: (value: number) => void;
+  hasConfidence?: boolean;
   onDecision: (decisionState: DecisionState, rationale?: string) => void;
   suggestedDecision: DecisionState | null;
   advisoryReasons: string[];
   pursueGateViolations: string[];
+  journalRationale?: string;
 }) {
-  const [overrideRationale, setOverrideRationale] = useState("");
+  const [overrideRationale, setOverrideRationale] = useState(journalRationale ?? "");
   const [decisionError, setDecisionError] = useState<string | null>(null);
 
   function submitDecision(state: DecisionState) {
+    if (journalRationale !== undefined && !overrideRationale.trim()) {
+      setDecisionError("Add a reason before recording your decision.");
+      return;
+    }
     if (state === "pursue" && pursueGateViolations.length > 0) {
       setDecisionError("Pursue is locked until the hard gate items are resolved. Watch, Reject, or Needs more data remain available.");
       return;
@@ -2417,7 +2459,7 @@ function DecisionStrip({
         <div className="space-y-2">
           <div className="flex items-center justify-between text-sm">
             <span className="text-slate-400">Confidence</span>
-            <span className="font-semibold text-teal">{review.confidence}%</span>
+            <span className="font-semibold text-teal">{hasConfidence ? `${review.confidence}%` : "Not set"}</span>
           </div>
           <input
             aria-label="Confidence"
@@ -2425,11 +2467,12 @@ function DecisionStrip({
             min={0}
             max={100}
             value={review.confidence}
+            aria-valuetext={hasConfidence ? `${review.confidence}%` : "Not set"}
             onChange={(event) => onConfidenceChange(Number(event.target.value))}
             className="w-full accent-teal"
           />
           <p className="text-xs text-slate-500">
-            Trial impact: +{review.trialCountImpact} / Follow-up: {review.followUpDate}
+            {journalRationale !== undefined ? "Local journal only. No order or model call is made." : `Trial impact: +${review.trialCountImpact} / Follow-up: ${review.followUpDate}`}
           </p>
           {advisoryReasons.length > 0 ? (
             <div className="rounded-md border border-amber/30 bg-amber/10 p-2 text-xs text-amber">
@@ -2447,7 +2490,12 @@ function DecisionStrip({
               <p className="mt-1 text-slate-300">Watch, Reject, and Needs more data remain safe to record.</p>
             </div>
           ) : null}
-          {suggestedDecision ? (
+          {journalRationale !== undefined ? (
+            <label className="block text-xs text-slate-400">Reasoning
+              <textarea value={overrideRationale} maxLength={2000} onChange={event => setOverrideRationale(event.target.value)}
+                className="focus-ring mt-1 w-full rounded-md border border-line bg-fog/70 px-2 py-1.5 text-sm text-slate-200" />
+            </label>
+          ) : suggestedDecision ? (
             <input
               value={overrideRationale}
               onChange={(event) => setOverrideRationale(event.target.value)}
@@ -2455,7 +2503,7 @@ function DecisionStrip({
               className="focus-ring w-full rounded-md border border-line bg-fog/70 px-2 py-1.5 text-xs text-slate-200"
             />
           ) : null}
-          {decisionError ? <p className="text-xs text-amber">{decisionError}</p> : null}
+          {decisionError ? <p role="alert" className="text-xs text-amber">{decisionError}</p> : null}
         </div>
         <div className="grid grid-cols-2 gap-2">
           {(Object.entries(decisionLabels) as Array<[DecisionState, string]>).map(([state, label]) => (
@@ -2864,7 +2912,7 @@ function compactNumber(value: number) {
   return new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(value);
 }
 
-function buildLocalReportArtifact(review: TradeReview, packet: DecisionPacket | null): ReportArtifact {
+function buildLocalReportArtifact(review: TradeReview, packet: DecisionPacket | null, journal?: JournalWorkbench): ReportArtifact {
   const agentSummaries = packet?.agentOutputs
     ? Object.values(packet.agentOutputs).flatMap((agent) =>
         agent
@@ -2878,7 +2926,8 @@ function buildLocalReportArtifact(review: TradeReview, packet: DecisionPacket | 
     : `Risk monitor not yet evaluated. Tradeability checks: ${review.tradeability.map((item) => `${item.topic}: ${item.question}`).join(" | ")}`;
   const confidenceSummary = packet?.confidenceBreakdown
     ? `Overall confidence: ${packet.confidenceBreakdown.overallConfidence}%. Evidence ${packet.confidenceBreakdown.evidenceScore} / technical ${packet.confidenceBreakdown.technicalScore} / sentiment ${packet.confidenceBreakdown.sentimentScore}. Blockers: ${packet.confidenceBreakdown.blockers.join("; ") || "none"}.`
-    : `Current review confidence: ${review.confidence}%. Confidence breakdown has not been derived yet.`;
+    : journal ? `Human confidence: ${journal.hasConfidence ? `${review.confidence}%` : "not recorded"}. No model-derived score.` :
+      `Current review confidence: ${review.confidence}%. Confidence breakdown has not been derived yet.`;
 
   return {
     packetId: packet?.id ?? `pkt-${review.id}`,
@@ -2893,7 +2942,8 @@ function buildLocalReportArtifact(review: TradeReview, packet: DecisionPacket | 
           `Thesis: ${review.thesis}`,
           `Intended expression: ${review.intendedExpression}`,
           `Time horizon: ${review.timeHorizon}`,
-          `Human decision state: ${review.decisionState ? decisionLabels[review.decisionState] : "pending"}`
+          `Human decision state: ${review.decisionState ? decisionLabels[review.decisionState] : "pending"}`,
+          ...(journal ? [`Human rationale: ${journal.rationale || "Not recorded"}`] : [])
         ].join("\n\n")
       },
       {

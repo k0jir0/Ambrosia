@@ -138,7 +138,7 @@ export default function AdminPage() {
     }
   }
 
-  if (loading) {
+  if (loading && process.env.NEXT_PUBLIC_STATIC_DESIGN !== "true") {
     return (
       <div className="flex items-center gap-3 py-12 text-sm text-ink/60">
         <Loader2 className="h-5 w-5 animate-spin text-teal" /> Loading account controls…

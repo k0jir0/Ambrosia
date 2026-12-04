@@ -42,7 +42,7 @@ const EMPTY_DETAILS: SignalDetails = {
 const signalsDemoSeedEnabled = process.env.NEXT_PUBLIC_ENABLE_SIGNALS_DEMO_SEED === "true";
 
 export default function SignalsPage() {
-  const [status, setStatus] = useState<RouteStatus>("loading");
+  const [status, setStatus] = useState<RouteStatus>(process.env.NEXT_PUBLIC_STATIC_DESIGN === "true" ? "empty" : "loading");
   const [message, setMessage] = useState<string>("Loading signals...");
   const [signals, setSignals] = useState<Array<Record<string, unknown>>>([]);
   const [signalDetails, setSignalDetails] = useState<Record<string, SignalDetails>>({});

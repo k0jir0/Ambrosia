@@ -11,6 +11,7 @@ type Step = 1 | 2 | 3;
 
 type NewReviewFlowProps = {
   initialParams?: Record<string, string | string[] | undefined>;
+  localOnly?: boolean;
 };
 
 const STEPS = [
@@ -19,7 +20,7 @@ const STEPS = [
   { id: 3, label: "Sources" }
 ] as const;
 
-export function NewReviewFlow({ initialParams }: NewReviewFlowProps) {
+export function NewReviewFlow({ initialParams, localOnly = false }: NewReviewFlowProps) {
   const router = useRouter();
   const { reviews } = useReviewArchive();
 
@@ -119,18 +120,31 @@ export function NewReviewFlow({ initialParams }: NewReviewFlowProps) {
     if (!canCreateReview || creating) return;
     setCreating(true);
     setCreateMessage("Creating review packet...");
-    const { review, source } = await createReviewRecord(
-      {
-        thesis,
-        ticker: ticker.trim().toUpperCase(),
-        subjectType: "listed_instrument",
-        assetClass,
-        timeHorizon,
-        intendedExpression: expression,
-        sourcePointer: sources.join("; ")
-      },
-      reviews.length
-    );
+    let result: Awaited<ReturnType<typeof createReviewRecord>>;
+    try {
+      result = await createReviewRecord(
+        {
+          thesis,
+          ticker: ticker.trim().toUpperCase(),
+          subjectType: "listed_instrument",
+          assetClass,
+          timeHorizon,
+          intendedExpression: expression,
+          sourcePointer: sources.join("; ")
+        },
+        reviews.length
+      );
+    } catch (error) {
+      setCreateMessage(error instanceof Error ? error.message : "The review could not be saved.");
+      setCreating(false);
+      return;
+    }
+    const { review, source } = result;
+
+    if (localOnly) {
+      window.location.assign(`/review/packet/?id=${encodeURIComponent(review.id)}`);
+      return;
+    }
 
     if (intakeContext?.link) {
       setReviewAlphaLink(review.id, intakeContext.link);
@@ -187,7 +201,7 @@ export function NewReviewFlow({ initialParams }: NewReviewFlowProps) {
             <LabeledInput label="Intended expression" value={expression} onChange={setExpression} />
           </div>
           <div className="mt-4 flex items-center justify-between text-sm text-ink/65">
-            <p>Type any ticker. Market intelligence will load after continue.</p>
+            <p>{localOnly ? "Type any ticker. Lite uses local prompts, not live market data." : "Type any ticker. Market intelligence will load after continue."}</p>
             <button
               type="button"
               className="focus-ring inline-flex items-center gap-1 rounded-md bg-teal px-3 py-2 font-semibold text-fog disabled:opacity-50"

@@ -53,7 +53,7 @@ const TABS: Array<{ id: Tab; label: string }> = [
   { id: "performance", label: "Scenario" }
 ];
 
-export function MarketIntelligencePage({ ticker, compare = [] }: { ticker: string; compare?: string[] }) {
+export function MarketIntelligencePage({ ticker, compare = [], offline = false }: { ticker: string; compare?: string[]; offline?: boolean }) {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<Tab>("primary");
   const [priceStyle, setPriceStyle] = useState<PriceStyle>("candlestick");
@@ -62,9 +62,10 @@ export function MarketIntelligencePage({ ticker, compare = [] }: { ticker: strin
   const [technicals, setTechnicals] = useState<TechnicalIndicators | null>(null);
   const [sentiment, setSentiment] = useState<SentimentData | null>(null);
   const [tickerIdentity, setTickerIdentity] = useState<TickerIdentity | null>(null);
-  const [snapshotStatus, setSnapshotStatus] = useState<EvidenceStatus>("loading");
-  const [technicalsStatus, setTechnicalsStatus] = useState<EvidenceStatus>("loading");
-  const [sentimentStatus, setSentimentStatus] = useState<EvidenceStatus>("loading");
+  const initialStatus = offline ? "disabled" : "loading";
+  const [snapshotStatus, setSnapshotStatus] = useState<EvidenceStatus>(initialStatus);
+  const [technicalsStatus, setTechnicalsStatus] = useState<EvidenceStatus>(initialStatus);
+  const [sentimentStatus, setSentimentStatus] = useState<EvidenceStatus>(initialStatus);
   const [tickerError, setTickerError] = useState<string | null>(null);
 
   const baseSeries = useMemo(() => buildOhlcSeries(ticker, 72), [ticker]);
@@ -113,6 +114,7 @@ export function MarketIntelligencePage({ ticker, compare = [] }: { ticker: strin
   }
 
   const loadEvidence = useCallback(async () => {
+    if (offline) return;
     setSnapshotStatus("loading");
     setTechnicalsStatus("loading");
     setSentimentStatus("loading");
@@ -130,7 +132,7 @@ export function MarketIntelligencePage({ ticker, compare = [] }: { ticker: strin
     setSentiment(nextSentiment.status === "fulfilled" ? nextSentiment.value : null);
     setSentimentStatus(nextSentiment.status === "fulfilled" ? timedEvidenceStatus(nextSentiment.value.dataMode, nextSentiment.value.lastUpdated, 60 * 60) : rejectedEvidenceStatus(nextSentiment.reason));
     setTickerIdentity(nextIdentity.status === "fulfilled" ? nextIdentity.value : null);
-  }, [ticker]);
+  }, [offline, ticker]);
 
   useEffect(() => {
     void loadEvidence();
@@ -148,7 +150,7 @@ export function MarketIntelligencePage({ ticker, compare = [] }: { ticker: strin
       <Panel className="p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <div className="mb-2 flex items-center gap-2">
+            <div className="mb-2 flex flex-wrap items-center gap-2">
               <Badge tone="info">{ticker.toUpperCase()}</Badge>
               <EvidenceBadge label="Quote" status={snapshotStatus} />
               <EvidenceBadge label="Technicals" status={technicalsStatus} />
@@ -203,7 +205,7 @@ export function MarketIntelligencePage({ ticker, compare = [] }: { ticker: strin
       {[snapshotStatus, technicalsStatus, sentimentStatus].some((status) => ["unavailable", "forbidden", "disabled"].includes(status)) ? (
         <Panel className="flex flex-wrap items-center justify-between gap-3 p-4">
           <p className="text-sm text-ink/70">Some evidence is unavailable. Derived and simulated panels remain separately labelled and are not a substitute for observed data.</p>
-          <button type="button" onClick={() => void loadEvidence()} className="focus-ring inline-flex items-center gap-2 rounded-md border border-line px-3 py-2 text-sm font-semibold">
+          <button type="button" disabled={offline} onClick={() => void loadEvidence()} className="focus-ring inline-flex items-center gap-2 rounded-md border border-line px-3 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50">
             <RefreshCw className="h-4 w-4" /> Retry evidence
           </button>
         </Panel>

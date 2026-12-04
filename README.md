@@ -1,4 +1,65 @@
-# Ambrosia
+# Ambrosia Lite
+
+This branch hosts a single-user decision journal as a **free Render Static Site**.
+Enter a thesis, examine deterministic prompts (not verified research), and save a
+decision with your reasoning. Reviews are saved only in the current browser at this
+site's origin. They are not encrypted, synced, or sent to an API. Export JSON before
+clearing site data or moving to a different device or domain. Import adds missing
+reviews by ID and keeps existing decisions; the journal limit is 2 MiB.
+
+**Deploy Lite:** select the `ambrosia-lite` branch and
+**[infra/render/lite.yaml](infra/render/lite.yaml)** as the Blueprint path. The preview
+must show **one static site** and no paid compute or databases. The only required
+build setting for email sign-in is the **public Firebase Web API key** (see below).
+Do **not** apply the root Blueprint or the storage Blueprint for Lite. Render's
+included bandwidth and build-minute limits still apply.
+
+Lite uses the original Ambrosia landing page, artwork, workspace navigation,
+dashboard, review queue, and guided intake. History and human decisions use the
+same local journal and JSON backups as before. Email/password accounts are optional;
+team membership, invitations and admin controls are still read-only previews.
+Use **Continue without an account** to enter the guided workflow.
+
+### Optional free email sign-in
+
+1. In the [Firebase console](https://console.firebase.google.com/), create a dedicated
+   **Spark** project, register a **Web app**, and enable **Authentication > Sign-in
+   method > Email/Password**. Leave passwordless email links, Analytics, billing and
+   Firestore off. Keep the Firebase-hosted handlers for verification and reset emails.
+2. Set `NEXT_PUBLIC_FIREBASE_API_KEY` on the Render static site to the web app's
+   public `apiKey`, **not** a service-account key. Redeploy after changing it:
+   Next embeds it at build time. Without it, account pages explain that sign-in is
+   unavailable, and the journal works without an account. For local builds, set the
+   same variable before running the build command.
+3. Add the actual Render hostname (and custom domain, if any) in Firebase
+   **Authentication > Settings > Authorized domains**. Restrict the web key in
+   Google Cloud to the Identity Toolkit API and your site's HTTPS referrers. Only
+   the sign-in, signup and recovery pages need to contact `identitytoolkit.googleapis.com`.
+4. On the deployed HTTPS site, create an account with an inbox you control,
+   verify it using the emailed link, sign in, reload the journal and sign out.
+   Request and complete a password reset; verify the new password works. Never
+   enter production passwords in automated tests.
+
+Firebase handles identity only. The tab remembers the verified email until the
+Firebase sign-in lifetime expires or the user signs out; it does not persist
+passwords, ID tokens or refresh tokens. Signing out does **not** hide or erase this
+browser profile's journal. Different people using the same profile see the same local
+records. There is no cross-device sync. The [Firebase email quotas](https://firebase.google.com/docs/auth/limits)
+and [Render free allowances](https://render.com/docs/free) apply.
+
+**Local check** (Node 22.18+ and the repository's pnpm):
+
+```sh
+node --test apps/lite/journal.test.mjs apps/lite/firebase-auth.test.mjs
+pnpm --filter @ambrosia/web install --frozen-lockfile --prod=false
+node apps/lite/build.mjs
+python -m http.server 8080 --bind 127.0.0.1 --directory apps/lite/out
+```
+
+Open <http://127.0.0.1:8080/>. Only the files in the output directory are published.
+The full-stack services described below are not deployed with Lite.
+
+## Full-stack Ambrosia
 
 Ambrosia is an investment-decision workspace built to help investors
 **pressure-test investment theses against evidence, expose weaknesses, and

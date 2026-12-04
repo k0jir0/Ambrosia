@@ -8,7 +8,7 @@ import { fetchControlPlane, mapStatus, textOrFallback } from "@/lib/index84-cont
 
 export default function RelayBenchmarksPage() {
   const apiBaseUrl = getApiBaseUrl();
-  const [status, setStatus] = useState<RouteStatus>("loading");
+  const [status, setStatus] = useState<RouteStatus>(process.env.NEXT_PUBLIC_STATIC_DESIGN === "true" ? "empty" : "loading");
   const [message, setMessage] = useState<string>("Loading relay scorecard...");
   const [scorecard, setScorecard] = useState<Record<string, unknown> | null>(null);
   const [runningProbe, setRunningProbe] = useState(false);

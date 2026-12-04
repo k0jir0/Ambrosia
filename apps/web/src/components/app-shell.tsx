@@ -64,8 +64,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [checking, setChecking] = useState(!isPublic);
   const [sessionIssue, setSessionIssue] = useState<string | null>(null);
   const [sessionRetryKey, setSessionRetryKey] = useState(0);
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const sessionId = profile?.session.id;
 
   useEffect(() => {
@@ -170,17 +168,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     };
   }, [isPublic, sessionId, sessionRetryKey]);
 
-  useEffect(() => {
-    function openCommandPalette(event: KeyboardEvent) {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
-        event.preventDefault();
-        setCommandPaletteOpen(true);
-      }
-    }
-    window.addEventListener("keydown", openCommandPalette);
-    return () => window.removeEventListener("keydown", openCommandPalette);
-  }, []);
-
   if (isPublic) return <>{children}</>;
 
   if (checking || !profile) {
@@ -207,13 +194,35 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     );
   }
 
-  const navItems = NAV_ITEMS.filter((item) => isRouteAvailable(item.href, profile.organization.role));
-
   async function signOut() {
     await logoutAccount();
     window.location.assign("/");
   }
 
+  return <WorkspaceFrame pathname={pathname} name={profile.organization.name} detail={profile.user.email}
+    role={profile.organization.role} onExit={signOut} sessionIssue={sessionIssue}
+    onRetry={() => setSessionRetryKey(value => value + 1)}>{children}</WorkspaceFrame>;
+}
+
+export function WorkspaceFrame({ pathname, name, detail, role, onExit, children, local = false, sessionIssue, onRetry }: {
+  pathname: string; name: string; detail: string; role: string; local?: boolean;
+  onExit: () => void; children: React.ReactNode; sessionIssue?: string | null; onRetry?: () => void;
+}) {
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const navItems = NAV_ITEMS.filter(item => local || isRouteAvailable(item.href, role));
+  const exitLabel = local ? "Return to home" : "Sign out";
+  useEffect(() => {
+    function shortcut(event: KeyboardEvent) {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setCommandPaletteOpen(true);
+      }
+      if (event.key === "Escape") { setCommandPaletteOpen(false); setMobileMenuOpen(false); }
+    }
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  }, []);
   return (
     <div className="min-h-screen bg-fog text-ink">
       <div className="mx-auto flex w-full max-w-[1600px]">
@@ -247,17 +256,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </nav>
 
           <section className="rounded-lg border border-line bg-fog/70 p-3">
-            <p className="truncate text-sm font-medium text-ink">{profile.organization.name}</p>
-            <p className="mt-0.5 truncate text-xs text-ink/55">{profile.user.email}</p>
+            <p className="truncate text-sm font-medium text-ink">{name}</p>
+            <p className="mt-0.5 truncate text-xs text-ink/55">{detail}</p>
             <div className="mt-3 flex items-center justify-between">
               <span className="rounded-full bg-teal/10 px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-teal">
-                {profile.organization.role}
+                {role}
               </span>
               <button
                 type="button"
-                onClick={signOut}
+                onClick={onExit}
                 className="focus-ring rounded-md p-2 text-ink/55 hover:bg-white/5 hover:text-ink"
-                aria-label="Sign out"
+                aria-label={exitLabel}
               >
                 <LogOut className="h-4 w-4" />
               </button>
@@ -279,7 +288,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <span>{sessionIssue}</span>
               <button
                 type="button"
-                onClick={() => setSessionRetryKey((value) => value + 1)}
+                onClick={onRetry}
                 className="focus-ring shrink-0 rounded-md p-2 text-ink/70 hover:bg-white/5 hover:text-ink"
                 aria-label="Retry session check"
               >
@@ -332,8 +341,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           >
             <div className="mb-4 flex items-center justify-between">
               <div>
-                <p className="text-sm font-semibold text-ink">{profile.organization.name}</p>
-                <p className="text-xs text-ink/55">{profile.user.email}</p>
+                <p className="text-sm font-semibold text-ink">{name}</p>
+                <p className="text-xs text-ink/55">{detail}</p>
               </div>
               <button className="focus-ring rounded-md p-2" onClick={() => setMobileMenuOpen(false)} aria-label="Close menu">
                 <X className="h-4 w-4" />
@@ -351,8 +360,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 );
               })}
             </ul>
-            <button type="button" onClick={signOut} className="focus-ring mt-4 flex w-full items-center justify-center gap-2 rounded-md border border-line px-3 py-2.5 text-sm text-ink/75">
-              <LogOut className="h-4 w-4" /> Sign out
+            <button type="button" onClick={onExit} className="focus-ring mt-4 flex w-full items-center justify-center gap-2 rounded-md border border-line px-3 py-2.5 text-sm text-ink/75">
+              <LogOut className="h-4 w-4" /> {exitLabel}
             </button>
           </section>
         </div>
@@ -360,7 +369,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <CommandPalette
         open={commandPaletteOpen}
         onClose={() => setCommandPaletteOpen(false)}
-        role={profile.organization.role}
+        role={role}
+        local={local}
       />
     </div>
   );

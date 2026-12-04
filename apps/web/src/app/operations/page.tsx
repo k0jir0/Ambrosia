@@ -27,9 +27,15 @@ const SECTION_DEFINITIONS = [
 ] as const;
 
 export default function OperationsPage() {
-  const [status, setStatus] = useState<RouteStatus>("loading");
-  const [message, setMessage] = useState("Loading operational state...");
-  const [sections, setSections] = useState<OperationsSection[]>([]);
+  const offline = process.env.NEXT_PUBLIC_STATIC_DESIGN === "true";
+  const [status, setStatus] = useState<RouteStatus>(offline ? "offline" : "loading");
+  const [message, setMessage] = useState(offline ? "The control plane is not connected in Lite. No live status has been retrieved." : "Loading operational state...");
+  const [sections, setSections] = useState<OperationsSection[]>(() => offline
+    ? SECTION_DEFINITIONS.map(definition => ({
+        ...definition, data: null, status: "offline",
+        message: `${definition.title} is unavailable offline. No observations to display.`,
+      }))
+    : []);
 
   async function load() {
     setStatus("loading");
@@ -52,8 +58,8 @@ export default function OperationsPage() {
   }
 
   useEffect(() => {
-    void load();
-  }, []);
+    if (!offline) void load();
+  }, [offline]);
 
   if (status === "loading" && sections.length === 0) return <RouteLoading title="Operations" />;
 
@@ -71,6 +77,7 @@ export default function OperationsPage() {
             <RouteStatusBadge status={status} />
             <button
               type="button"
+              disabled={offline}
               onClick={() => void load()}
               className="focus-ring inline-flex items-center gap-2 rounded-md border border-line px-3 py-2 text-xs font-semibold"
             >
@@ -80,7 +87,7 @@ export default function OperationsPage() {
         </div>
       </Panel>
 
-      {status !== "success" && status !== "loading" ? <RouteNotice status={status} message={message} retry={() => void load()} /> : null}
+      {status !== "success" && status !== "loading" ? <RouteNotice status={status} message={message} retry={offline ? undefined : () => void load()} /> : null}
 
       <section className="grid gap-4 lg:grid-cols-2">
         {sections.map((section) => {

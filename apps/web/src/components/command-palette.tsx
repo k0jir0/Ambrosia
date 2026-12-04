@@ -11,7 +11,7 @@ type ActionItem = {
   href: string;
 };
 
-export function CommandPalette({ open, onClose, role }: { open: boolean; onClose: () => void; role: string }) {
+export function CommandPalette({ open, onClose, role, local = false }: { open: boolean; onClose: () => void; role: string; local?: boolean }) {
   const [query, setQuery] = useState("");
 
   function navigateTo(url: string) {
@@ -39,7 +39,7 @@ export function CommandPalette({ open, onClose, role }: { open: boolean; onClose
       { id: "admin", label: "Admin", hint: "Open account and organization controls", href: "/admin" },
     ];
 
-    if (maybeTicker) {
+    if (maybeTicker && !local) {
       base.unshift({
         id: `ticker-${maybeTicker}`,
         label: `Open ${maybeTicker} intelligence`,
@@ -48,7 +48,7 @@ export function CommandPalette({ open, onClose, role }: { open: boolean; onClose
       });
     }
 
-    if (value.includes(" VS ")) {
+    if (!local && value.includes(" VS ")) {
       const symbols = value
         .split(" VS ")
         .map((item) => item.trim())
@@ -68,9 +68,9 @@ export function CommandPalette({ open, onClose, role }: { open: boolean; onClose
       const available = isRouteAvailable(item.href.split("?")[0], role);
       const matches = item.label.toLowerCase().includes(query.toLowerCase()) ||
         item.hint.toLowerCase().includes(query.toLowerCase()) || query.trim().length === 0;
-      return available && matches;
+      return (local || available) && matches;
     });
-  }, [query, role]);
+  }, [local, query, role]);
 
   if (!open) return null;
 

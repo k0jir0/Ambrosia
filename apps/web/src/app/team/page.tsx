@@ -90,7 +90,7 @@ export default function TeamPage() {
 
   const canManage = profile?.organization.role === "owner" || profile?.organization.role === "admin";
   const activeCount = members.filter((member) => member.status === "active").length;
-  if (loading) {
+  if (loading && process.env.NEXT_PUBLIC_STATIC_DESIGN !== "true") {
     return <div className="flex items-center gap-3 py-12 text-sm text-ink/60"><Loader2 className="h-5 w-5 animate-spin text-teal" /> Loading private team…</div>;
   }
 
@@ -100,7 +100,7 @@ export default function TeamPage() {
         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-teal">Team</p>
         <div className="mt-3 flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="text-3xl font-semibold tracking-tight">{profile?.organization.name}</h1>
+            <h1 className="text-3xl font-semibold tracking-tight">{profile?.organization.name ?? "Team workspace"}</h1>
             <p className="mt-2 max-w-2xl text-sm leading-6 text-ink/60">Membership and invitation authority comes from the database. Every person shares this organization’s governed workspace without sharing credentials.</p>
           </div>
           <span className="rounded-full border border-teal/25 bg-teal/5 px-3 py-1.5 text-xs font-semibold text-teal">{activeCount} active member{activeCount === 1 ? "" : "s"}</span>

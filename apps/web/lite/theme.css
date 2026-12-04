@@ -1,0 +1,9 @@
+@import "../src/app/globals.css";
+
+.lite-notice { background: #16232d; color: #b7d6d1; border-bottom: 1px solid #2b3f4c; padding: .5rem 1rem; text-align: center; font-size: .75rem; }
+.lite-notice a { color: #38c7b6; text-decoration: underline; }
+.lite-preview { overflow-x: auto; }
+.lite-preview :is(button,input,textarea,select) { cursor: default; }
+.lite-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.lite-backup { margin-top: 1.25rem; }
+.lite-error { color: #ffb6ad; }

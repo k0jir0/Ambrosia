@@ -18,11 +18,12 @@ function errorMessage(error: unknown) {
   return error instanceof Error ? error.message.replace(/^API request failed: \d+ - /, "") : "Something went wrong. Try again.";
 }
 
-export function AuthFrame({ eyebrow, title, copy, children }: {
+export function AuthFrame({ eyebrow, title, copy, children, localJournal = false }: {
   eyebrow: string;
   title: string;
   copy: string;
   children: React.ReactNode;
+  localJournal?: boolean;
 }) {
   return (
     <main className="grid min-h-screen bg-fog text-ink lg:grid-cols-[0.88fr_1.12fr]">
@@ -30,10 +31,11 @@ export function AuthFrame({ eyebrow, title, copy, children }: {
         <div className="absolute -left-32 -top-32 h-96 w-96 rounded-full bg-teal/10 blur-3xl" aria-hidden="true" />
         <Link href="/" className="focus-ring relative w-fit rounded-md text-xs font-bold uppercase tracking-[0.24em] text-teal">Ambrosia</Link>
         <div className="relative max-w-lg">
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-teal">Private by default</p>
-          <h2 className="mt-5 text-4xl font-semibold leading-tight tracking-[-0.035em]">Your team’s evidence, decisions, and outcomes stay inside its own workspace.</h2>
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-teal">{localJournal ? "Ambrosia Lite" : "Private by default"}</p>
+          <h2 className="mt-5 text-4xl font-semibold leading-tight tracking-[-0.035em]">{localJournal ? "Your decision journal stays in this browser." : "Your team’s evidence, decisions, and outcomes stay inside its own workspace."}</h2>
           <ul className="mt-8 space-y-4 text-sm leading-6 text-ink/65">
-            {["Server-enforced organization boundaries", "Evidence and model provenance on material claims", "Human authority preserved at every decision gate"].map((item) => (
+            {(localJournal ? ["Optional email sign-in with Firebase", "No journal uploads or cross-device sync", "Export your reviews before clearing browser data"] :
+              ["Server-enforced organization boundaries", "Evidence and model provenance on material claims", "Human authority preserved at every decision gate"]).map((item) => (
               <li key={item} className="flex items-center gap-3"><CheckCircle2 className="h-4 w-4 shrink-0 text-teal" /> {item}</li>
             ))}
           </ul>
@@ -53,8 +55,8 @@ export function AuthFrame({ eyebrow, title, copy, children }: {
   );
 }
 
-const inputClass = "focus-ring mt-2 w-full rounded-md border border-line bg-paper px-3.5 py-3 text-sm text-ink placeholder:text-ink/30";
-const buttonClass = "focus-ring flex w-full items-center justify-center gap-2 rounded-md bg-teal px-4 py-3.5 text-sm font-bold text-[#071411] disabled:cursor-not-allowed disabled:opacity-55";
+export const inputClass = "focus-ring mt-2 w-full rounded-md border border-line bg-paper px-3.5 py-3 text-sm text-ink placeholder:text-ink/30";
+export const buttonClass = "focus-ring flex w-full items-center justify-center gap-2 rounded-md bg-teal px-4 py-3.5 text-sm font-bold text-[#071411] disabled:cursor-not-allowed disabled:opacity-55";
 
 export function SignupForm() {
   const [pending, setPending] = useState(false);

@@ -47,7 +47,7 @@ export default function LandingPage() {
             Ambrosia makes evidence, disagreement, controls, human judgment, and outcomes part of one governed workflow—before capital is put at risk.
           </p>
           <div className="mt-9 flex flex-col gap-3 sm:flex-row">
-            <Link href="/signup" className="focus-ring inline-flex items-center justify-center gap-2 rounded-md bg-teal px-6 py-3.5 text-sm font-bold text-[#071411] transition hover:bg-[#62d8ca]">
+            <Link href={process.env.NEXT_PUBLIC_STATIC_DESIGN === "true" ? "/onboarding" : "/signup"} className="focus-ring inline-flex items-center justify-center gap-2 rounded-md bg-teal px-6 py-3.5 text-sm font-bold text-[#071411] transition hover:bg-[#62d8ca]">
               Start the guided decision <ArrowRight className="h-4 w-4" />
             </Link>
             <a href="#workflow" className="focus-ring inline-flex items-center justify-center rounded-md border border-line bg-paper/60 px-6 py-3.5 text-sm font-semibold text-ink/80 hover:bg-paper">

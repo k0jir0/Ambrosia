@@ -3,7 +3,7 @@
 import { AlertTriangle, LoaderCircle } from "lucide-react";
 import { Badge, Panel, cn } from "./ui";
 
-export type RouteStatus = "loading" | "success" | "empty" | "degraded" | "forbidden" | "error";
+export type RouteStatus = "loading" | "success" | "empty" | "degraded" | "forbidden" | "error" | "offline";
 
 export function RouteLoading({ title }: { title: string }) {
   return (
@@ -60,7 +60,7 @@ export function RouteStatusBadge({ status }: { status: RouteStatus }) {
         ? "warn"
         : status === "forbidden" || status === "error"
           ? "bad"
-          : status === "empty"
+          : status === "empty" || status === "offline"
             ? "neutral"
             : "info";
   return <Badge tone={tone}>{status}</Badge>;

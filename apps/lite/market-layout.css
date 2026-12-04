@@ -1,0 +1,11 @@
+/* Recharts emits these dimensions as inline attributes during static rendering.
+   The static site's CSP only permits stylesheets from the site's own origin. */
+.recharts-responsive-container {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+}
+
+main .grid > .panel {
+  min-width: 0;
+}

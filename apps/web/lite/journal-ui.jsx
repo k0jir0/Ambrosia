@@ -3,7 +3,7 @@ import Link from "./link";
 import { Panel, SectionTitle } from "../src/components/ui";
 import { Workbench } from "../src/components/workbench";
 import { HistoryPage } from "../src/components/history-page";
-import { decode, encode, maxBytes, merge, readJournal, updateJournal } from "../../lite/journal.mjs";
+import { decode, encode, journalSteps, maxBytes, merge, planJournalRun, readJournal, updateJournal } from "../../lite/journal.mjs";
 import { asPacket, useReviewArchive } from "./store";
 
 const button = "focus-ring rounded-md border border-line px-3 py-2 text-sm font-semibold text-ink";
@@ -61,25 +61,39 @@ export function LocalPacket({ id }) {
       setRecord(entry);
     } catch (error) { setMessage(error.message); }
   }, [id]);
-  function save(patch) {
+  function save(patch, feedback, beforeWrite) {
     try {
       const next = updateJournal(localStorage, current => {
         const existing = current.find(r => r.id === id);
-        if (!existing || existing.confidence !== record.confidence || JSON.stringify(existing.decision) !== JSON.stringify(record.decision)) {
+        if (!existing || existing.checkpoint !== record.checkpoint || existing.confidence !== record.confidence ||
+            JSON.stringify(existing.decision) !== JSON.stringify(record.decision)) {
           throw new Error("This review changed. Reload before saving.");
         }
-        return current.map(r => r.id === id ? { ...r, ...patch } : r);
+        const invalidateReport = !patch.checkpoint && ["outcome", "report"].includes(existing.checkpoint);
+        beforeWrite?.();
+        return current.map(r => r.id === id ? { ...r, ...(invalidateReport ? { checkpoint: "risk" } : {}), ...patch } : r);
       });
       setRecord(next.find(r => r.id === id)); window.dispatchEvent(new Event("journal-update"));
-      setMessage(patch.decision ? "Decision and reasoning saved." : "Confidence saved in this browser.");
-    } catch (error) { setMessage(`${error.message} No changes were saved.`); }
+      setMessage(feedback ?? (patch.decision ? "Decision and reasoning saved." : "Confidence saved in this browser."));
+      return true;
+    } catch (error) { setMessage(`${error.message} No changes were saved.`); return false; }
   }
   if (!record) return <p role="status">{message || "Opening packet..."}</p>;
-  return <><Workbench key={record.id} journal={{
-    review: asPacket(record), reviews, rationale: record.decision?.rationale ?? "",
+  const review = asPacket(record);
+  const steps = journalSteps(record, review);
+  function run(guided, exportReport) {
+    const { through, gate } = planJournalRun(steps, guided);
+    const feedback = [through && `${through.label} prepared locally.`, gate?.manualGate].filter(Boolean).join(" ");
+    if (through) {
+      if (!save({ checkpoint: through.id }, feedback, through.id === "report" ? exportReport : undefined)) return;
+    } else { setMessage(feedback); }
+    if (gate) document.getElementById(`journal-${gate.id}`)?.focus();
+  }
+  return <Workbench key={record.id} journal={{
+    review, reviews, steps, message, onRun: run, rationale: record.decision?.rationale ?? "",
     hasConfidence: record.confidence !== undefined,
     onConfidenceChange: confidence => save({ confidence }),
     onDecision: (state, rationale) => save({ decision: { state, rationale } }),
     onSelectReview: key => location.assign(packetUrl(key)),
-  }}/><p role="status" className="text-sm">{message}</p></>;
+  }}/>;
 }

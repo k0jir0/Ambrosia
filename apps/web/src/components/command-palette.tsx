@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Command, Search } from "lucide-react";
 import { isRouteAvailable } from "@/lib/route-availability";
 
@@ -13,9 +14,11 @@ type ActionItem = {
 
 export function CommandPalette({ open, onClose, role, local = false }: { open: boolean; onClose: () => void; role: string; local?: boolean }) {
   const [query, setQuery] = useState("");
+  const router = useRouter();
 
   function navigateTo(url: string) {
-    window.location.assign(url);
+    if (local) router.push(url);
+    else window.location.assign(url);
   }
 
   const actions = useMemo<ActionItem[]>(() => {
@@ -39,16 +42,16 @@ export function CommandPalette({ open, onClose, role, local = false }: { open: b
       { id: "admin", label: "Admin", hint: "Open account and organization controls", href: "/admin" },
     ];
 
-    if (maybeTicker && !local) {
+    if (maybeTicker) {
       base.unshift({
         id: `ticker-${maybeTicker}`,
         label: `Open ${maybeTicker} intelligence`,
-        hint: "Jump to /markets/:ticker",
+        hint: local ? "Open simulated market data" : "Jump to /markets/:ticker",
         href: `/markets/${maybeTicker}`
       });
     }
 
-    if (!local && value.includes(" VS ")) {
+    if (value.includes(" VS ")) {
       const symbols = value
         .split(" VS ")
         .map((item) => item.trim())

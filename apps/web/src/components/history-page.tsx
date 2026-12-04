@@ -19,7 +19,7 @@ export function HistoryPage({ localOnly = false, children }: { localOnly?: boole
   const [decisionFilter, setDecisionFilter] = useState("all");
   const [tickerFilter, setTickerFilter] = useState("all");
   const [outcomeFilter, setOutcomeFilter] = useState("all");
-  const [minConfidence, setMinConfidence] = useState(40);
+  const [minConfidence, setMinConfidence] = useState(localOnly ? 0 : 40);
   const [seeding, setSeeding] = useState(false);
   const [seedMessage, setSeedMessage] = useState<string | null>(null);
 
@@ -39,7 +39,7 @@ export function HistoryPage({ localOnly = false, children }: { localOnly?: boole
         if (decisionFilter !== "all" && (row.decisionState ?? "pending") !== decisionFilter) return false;
         if (tickerFilter !== "all" && row.ticker !== tickerFilter) return false;
         if (outcomeFilter !== "all" && row.outcome !== outcomeFilter) return false;
-        if (!localOnly && row.confidence < minConfidence) return false;
+        if ((localOnly ? row.humanConfidence ?? 0 : row.confidence) < minConfidence) return false;
         return true;
       });
   }, [decisionFilter, localOnly, minConfidence, outcomeFilter, query, reviews, tickerFilter]);
@@ -90,8 +90,8 @@ export function HistoryPage({ localOnly = false, children }: { localOnly?: boole
           <SelectFilter label="Outcome" value={outcomeFilter} onChange={setOutcomeFilter} options={["all", "won", "lost", "pending"]} />
 
           <label>
-            <span className="mb-1 block text-xs text-ink/60">{localOnly ? "Confidence: not scored" : `Min confidence: ${minConfidence}%`}</span>
-            <input type="range" min={40} max={100} disabled={localOnly} value={minConfidence} onChange={(event) => setMinConfidence(Number(event.target.value))} className="focus-ring w-full" />
+            <span className="mb-1 block text-xs text-ink/60">{localOnly ? "Min human confidence" : "Min confidence"}: {minConfidence}%</span>
+            <input type="range" min={localOnly ? 0 : 40} max={100} value={minConfidence} onChange={(event) => setMinConfidence(Number(event.target.value))} className="focus-ring w-full" />
           </label>
         </div>
       </Panel>
@@ -123,7 +123,7 @@ export function HistoryPage({ localOnly = false, children }: { localOnly?: boole
                   <Badge tone="info">{row.ticker}</Badge>
                 </td>
                 <td className="border-b border-line/70 px-3 py-3 uppercase">{row.decisionState ?? "pending"}</td>
-                <td className="border-b border-line/70 px-3 py-3">{localOnly ? "Not scored" : `${row.confidence}%`}</td>
+                <td className="border-b border-line/70 px-3 py-3">{localOnly ? (row.humanConfidence === undefined ? "Not set" : `${row.humanConfidence}% (human)`) : `${row.confidence}%`}</td>
                 <td className="border-b border-line/70 px-3 py-3">
                   <Badge tone={row.outcome === "won" ? "good" : row.outcome === "lost" ? "bad" : "neutral"}>{row.outcome.toUpperCase()}</Badge>
                 </td>

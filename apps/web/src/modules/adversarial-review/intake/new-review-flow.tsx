@@ -106,7 +106,8 @@ export function NewReviewFlow({ initialParams, localOnly = false }: NewReviewFlo
   const [createMessage, setCreateMessage] = useState<string | null>(null);
 
   const canContinueStep1 = ticker.trim() && assetClass.trim() && timeHorizon.trim() && expression.trim();
-  const canCreateReview = canContinueStep1 && thesis.trim().length > 0;
+  const validThesis = thesis.trim().length >= (localOnly ? 8 : 1);
+  const canCreateReview = canContinueStep1 && validThesis;
   const claimCount = useMemo(() => thesis.split(/[.!?]/).filter((item) => item.trim().length > 12).length, [thesis]);
 
   function addSource() {
@@ -116,7 +117,7 @@ export function NewReviewFlow({ initialParams, localOnly = false }: NewReviewFlo
     setSourceDraft("");
   }
 
-  async function startAnalysis() {
+  async function startAnalysis(skipDraft = false) {
     if (!canCreateReview || creating) return;
     setCreating(true);
     setCreateMessage("Creating review packet...");
@@ -130,7 +131,7 @@ export function NewReviewFlow({ initialParams, localOnly = false }: NewReviewFlo
           assetClass,
           timeHorizon,
           intendedExpression: expression,
-          sourcePointer: sources.join("; ")
+          sourcePointer: (localOnly && !skipDraft && sourceDraft.trim() ? [...sources, sourceDraft.trim()] : sources).join("; ")
         },
         reviews.length
       );
@@ -182,6 +183,7 @@ export function NewReviewFlow({ initialParams, localOnly = false }: NewReviewFlo
             <button
               key={item.id}
               type="button"
+              disabled={localOnly && ((item.id > 1 && !canContinueStep1) || (item.id === 3 && !validThesis))}
               className={`focus-ring rounded-full border px-3 py-1 ${step === item.id ? "border-teal bg-teal/10 text-teal" : "border-line text-ink/70"}`}
               onClick={() => setStep(item.id as Step)}
             >
@@ -217,7 +219,7 @@ export function NewReviewFlow({ initialParams, localOnly = false }: NewReviewFlo
       {step === 2 ? (
         <Panel className="p-5">
           <h2 className="text-lg font-semibold">Write your thesis</h2>
-          <p className="mt-1 text-sm text-ink/70">The system will challenge your claims. Be specific.</p>
+          <p className="mt-1 text-sm text-ink/70">The system will challenge your claims. Be specific.{localOnly ? " Enter at least eight characters." : ""}</p>
           <textarea
             value={thesis}
             onChange={(event) => setThesis(event.target.value)}
@@ -231,7 +233,7 @@ export function NewReviewFlow({ initialParams, localOnly = false }: NewReviewFlo
             <button
               type="button"
               className="focus-ring inline-flex items-center gap-1 rounded-md bg-teal px-3 py-2 font-semibold text-fog"
-              disabled={!thesis.trim()}
+              disabled={!validThesis}
               onClick={() => setStep(3)}
             >
               Continue <ArrowRight className="h-4 w-4" />
@@ -265,10 +267,10 @@ export function NewReviewFlow({ initialParams, localOnly = false }: NewReviewFlo
             ) : null}
           </ul>
           <div className="mt-4 flex items-center justify-between">
-            <button type="button" className="focus-ring rounded-md border border-line px-3 py-2 text-sm disabled:opacity-50" disabled={!canCreateReview || creating} onClick={startAnalysis}>
+            <button type="button" className="focus-ring rounded-md border border-line px-3 py-2 text-sm disabled:opacity-50" disabled={!canCreateReview || creating} onClick={() => startAnalysis(true)}>
               Skip
             </button>
-            <button type="button" className="focus-ring inline-flex items-center gap-1 rounded-md bg-teal px-3 py-2 font-semibold text-fog disabled:opacity-50" disabled={!canCreateReview || creating} onClick={startAnalysis}>
+            <button type="button" className="focus-ring inline-flex items-center gap-1 rounded-md bg-teal px-3 py-2 font-semibold text-fog disabled:opacity-50" disabled={!canCreateReview || creating} onClick={() => startAnalysis()}>
               <CircleDashed className="h-4 w-4" /> {creating ? "Creating review..." : "Create review"}
             </button>
           </div>

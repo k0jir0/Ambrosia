@@ -115,6 +115,7 @@ type RunbookStep = {
   latestAudit: AuditEvent | null;
   manualGate?: string;
 };
+type CheckpointCard = Pick<RunbookStep, "id" | "label" | "done" | "detail" | "actionLabel" | "manualGate">;
 
 type WorkflowStage = {
   status: ReviewStatus;
@@ -183,6 +184,9 @@ type JournalWorkbench = {
   reviews: TradeReview[];
   rationale: string;
   hasConfidence: boolean;
+  steps: CheckpointCard[];
+  message: string;
+  onRun: (guided: boolean, exportReport: () => void) => void;
   onSelectReview: (id: string) => void;
   onDecision: (state: DecisionState, rationale?: string) => void;
   onConfidenceChange: (confidence: number) => void;
@@ -1448,10 +1452,10 @@ export function Workbench({ initialReviewId, journal }: { initialReviewId?: stri
           local={local}
           review={activeReview}
           packet={activePacketData}
-          steps={runbookSteps}
+          steps={journal?.steps ?? runbookSteps}
           reportArtifact={reportArtifact}
           reportDiff={reportDiff}
-          runbookState={runbookState}
+          runbookState={journal?.message ? { status: "idle", currentStepId: null, message: journal.message } : runbookState}
           activeAction={activeAction}
           governedReportExportEnabled={governedReportExportEnabled}
           providerMode={providerMode}
@@ -1460,8 +1464,8 @@ export function Workbench({ initialReviewId, journal }: { initialReviewId?: stri
           selectedOllamaDigest={selectedOllamaDigest}
           onProviderModeChange={setProviderMode}
           onOllamaDigestChange={setSelectedOllamaDigest}
-          onRunNext={runNextRunbookStep}
-          onRunGuided={runGuidedDemo}
+          onRunNext={journal ? () => journal.onRun(false, () => downloadReportArtifact(buildLocalReportArtifact(activeReview, null, journal))) : runNextRunbookStep}
+          onRunGuided={journal ? () => journal.onRun(true, () => downloadReportArtifact(buildLocalReportArtifact(activeReview, null, journal))) : runGuidedDemo}
           onExportReport={exportCurrentReport}
         />
 
@@ -1854,7 +1858,7 @@ function RunbookStrip({
   local: boolean;
   review: TradeReview;
   packet: DecisionPacket | null;
-  steps: RunbookStep[];
+  steps: CheckpointCard[];
   reportArtifact: ReportArtifact | null;
   reportDiff: ReportDiff | null;
   runbookState: RunbookRunState;
@@ -1930,7 +1934,7 @@ function RunbookStrip({
           <button
             type="button"
             onClick={onRunNext}
-            disabled={local || Boolean(activeAction) || !nextStep || (providerMode === "ollama" && nextStep.id === "agents" && (!selectedOllamaDigest || !ollamaWorkerReadiness?.ready))}
+            disabled={Boolean(activeAction) || !nextStep || (providerMode === "ollama" && nextStep.id === "agents" && (!selectedOllamaDigest || !ollamaWorkerReadiness?.ready))}
             className="focus-ring rounded-md bg-teal px-3 py-2 text-xs font-semibold text-fog transition hover:bg-teal/90 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {activeAction === "Run next checkpoint" ? "Running..." : nextStep ? "Run next checkpoint" : "Runbook complete"}
@@ -1941,7 +1945,7 @@ function RunbookStrip({
           <button
             type="button"
             onClick={onRunGuided}
-            disabled={local || Boolean(activeAction) || !nextStep}
+            disabled={Boolean(activeAction) || !nextStep}
             className="focus-ring rounded-md border border-line bg-fog/70 px-3 py-2 text-xs font-semibold text-slate-200 transition hover:border-teal/50 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {activeAction === "Run guided demo" ? "Running..." : "Run guided demo"}
@@ -1967,12 +1971,12 @@ function RunbookStrip({
       >
         <ProofMetric label="Runbook status" value={statusLabel} />
         <ProofMetric label="Provider path" value={packet?.providerInfo ? `${packet.providerInfo.name} / ${packet.providerInfo.type}` : providerMode} />
-        <ProofMetric label="Fallback" value={packet?.providerInfo ? (packet.providerInfo.fallbackUsed ? "Fallback used" : "No runtime fallback") : "Pending provider evidence"} />
+        <ProofMetric label="Fallback" value={local ? "Offline by design" : packet?.providerInfo ? (packet.providerInfo.fallbackUsed ? "Fallback used" : "No runtime fallback") : "Pending provider evidence"} />
         <ProofMetric label="Last audit" value={latestAudit ? latestAudit.eventType : "No audit event yet"} />
       </div>
 
       {runbookState.message ? (
-        <p className={cn("mt-3 rounded-md border px-3 py-2 text-xs", runbookState.status === "failed" || runbookState.status === "manual_required" ? "border-amber/30 bg-amber/10 text-amber" : "border-line bg-paper text-slate-300")}>
+        <p role="status" className={cn("mt-3 rounded-md border px-3 py-2 text-xs", runbookState.status === "failed" || runbookState.status === "manual_required" ? "border-amber/30 bg-amber/10 text-amber" : "border-line bg-paper text-slate-300")}>
           {runbookState.message}
           {runbookState.error ? ` ${runbookState.error}` : ""}
         </p>
@@ -2011,7 +2015,7 @@ function RunbookStepCard({
   activeAction,
   onExportReport
 }: {
-  step: RunbookStep;
+  step: CheckpointCard;
   index: number;
   displayStatus: { label: string; tone: "neutral" | "good" | "warn" | "info"; active: boolean };
   reportArtifact: ReportArtifact | null;
@@ -2163,7 +2167,7 @@ function getLatestAuditEvent(audit: AuditEvent[], eventTypes: string[]): AuditEv
   return null;
 }
 
-function getRunbookDisplayStatus(step: RunbookStep, nextStep: RunbookStep | null, runbookState: RunbookRunState): { label: string; tone: "neutral" | "good" | "warn" | "info"; active: boolean } {
+function getRunbookDisplayStatus(step: CheckpointCard, nextStep: CheckpointCard | null, runbookState: RunbookRunState): { label: string; tone: "neutral" | "good" | "warn" | "info"; active: boolean } {
   if (runbookState.currentStepId === step.id) {
     if (runbookState.status === "running") return { label: "Running", tone: "info", active: true };
     if (runbookState.status === "manual_required") return { label: "Manual", tone: "warn", active: true };
@@ -2463,6 +2467,7 @@ function DecisionStrip({
           </div>
           <input
             aria-label="Confidence"
+            id={journalRationale !== undefined ? "journal-confidence" : undefined}
             type="range"
             min={0}
             max={100}
@@ -2471,6 +2476,8 @@ function DecisionStrip({
             onChange={(event) => onConfidenceChange(Number(event.target.value))}
             className="w-full accent-teal"
           />
+          {journalRationale !== undefined && !hasConfidence && <button type="button" className="focus-ring text-xs text-teal"
+            onClick={() => onConfidenceChange(review.confidence)}>Use {review.confidence}% confidence</button>}
           <p className="text-xs text-slate-500">
             {journalRationale !== undefined ? "Local journal only. No order or model call is made." : `Trial impact: +${review.trialCountImpact} / Follow-up: ${review.followUpDate}`}
           </p>
@@ -2492,7 +2499,7 @@ function DecisionStrip({
           ) : null}
           {journalRationale !== undefined ? (
             <label className="block text-xs text-slate-400">Reasoning
-              <textarea value={overrideRationale} maxLength={2000} onChange={event => setOverrideRationale(event.target.value)}
+              <textarea id="journal-decision" value={overrideRationale} maxLength={2000} onChange={event => setOverrideRationale(event.target.value)}
                 className="focus-ring mt-1 w-full rounded-md border border-line bg-fog/70 px-2 py-1.5 text-sm text-slate-200" />
             </label>
           ) : suggestedDecision ? (
@@ -2943,7 +2950,7 @@ function buildLocalReportArtifact(review: TradeReview, packet: DecisionPacket | 
           `Intended expression: ${review.intendedExpression}`,
           `Time horizon: ${review.timeHorizon}`,
           `Human decision state: ${review.decisionState ? decisionLabels[review.decisionState] : "pending"}`,
-          ...(journal ? [`Human rationale: ${journal.rationale || "Not recorded"}`] : [])
+          ...(journal ? [`Human rationale: ${journal.rationale || "Not recorded"}`, `Source pointers (unverified): ${review.sources.map(source => source.title).join("; ")}`, `Planned revisit: ${review.followUpDate}. No realized outcome recorded.`] : [])
         ].join("\n\n")
       },
       {

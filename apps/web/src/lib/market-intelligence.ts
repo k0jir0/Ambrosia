@@ -109,13 +109,20 @@ export function buildEquityCurve(series: OhlcPoint[]) {
 }
 
 export function buildCorrelationMatrix(primaryTicker: string) {
-  const basket = [primaryTicker.toUpperCase(), "QQQ", "SPY", "XLK", "IWM"];
-  const seed = seedFromTicker(primaryTicker);
+  const basket = [...new Set([primaryTicker.toUpperCase(), "QQQ", "SPY", "XLK", "IWM", "DIA"])].slice(0, 5);
+  const returns = basket.map(symbol => {
+    const series = buildOhlcSeries(symbol);
+    const changes = series.slice(1).map((point, i) => point.close / series[i].close - 1);
+    const mean = changes.reduce((sum, change) => sum + change, 0) / changes.length;
+    const centered = changes.map(change => change - mean);
+    const norm = Math.hypot(...centered);
+    return centered.map(change => change / norm);
+  });
   const points: CorrelationPoint[] = [];
 
   for (let r = 0; r < basket.length; r += 1) {
     for (let c = 0; c < basket.length; c += 1) {
-      const value = r === c ? 1 : Math.max(-0.95, Math.min(0.98, Math.cos((seed + r * 9 + c * 13) / 11) * 0.65 + 0.2));
+      const value = r === c ? 1 : returns[r].reduce((sum, change, i) => sum + change * returns[c][i], 0);
       points.push({ row: basket[r], col: basket[c], value: round2(value) });
     }
   }

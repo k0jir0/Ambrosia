@@ -74,6 +74,7 @@ export interface TradeReview {
   status: ReviewStatus;
   decisionState: DecisionState | null;
   confidence: number;
+  humanConfidence?: number;
   trialCountImpact: number;
   followUpDate: string;
   createdAt: string;

@@ -5,11 +5,13 @@ import { readJournal, updateJournal } from "../../lite/journal.mjs";
 export function asPacket(record) {
   const generated = generateLocalReview(record.input, 0);
   return { ...generated, id: record.id, createdAt: record.createdAt,
-    confidence: record.confidence ?? 50,
+    confidence: record.confidence ?? 50, humanConfidence: record.confidence,
     audit: generated.audit.map(event => ({ ...event, timestamp: record.createdAt })),
     followUpDate: new Date(Date.parse(record.createdAt) + 7 * 86400000).toISOString().slice(0, 10),
     sources: generated.sources.map(source => ({ ...source, timestamp: record.createdAt.slice(0, 10) })),
-    decisionState: record.decision?.state ?? null, status: record.decision ? "decision_recorded" : "synthesis" };
+    decisionState: record.decision?.state ?? null, status: record.decision ? "decision_recorded" :
+      record.checkpoint === "risk" ? "synthesis" : record.checkpoint === "agents" ? "validation" :
+      record.checkpoint === "market" ? "adversarial_review" : "retrieval" };
 }
 
 export function useReviewArchive() {

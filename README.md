@@ -19,6 +19,16 @@ dashboard, review queue, and guided intake. History and human decisions use the
 same local journal and JSON backups as before. Email/password accounts are optional;
 team membership, invitations and admin controls are still read-only previews.
 Use **Continue without an account** to enter the guided workflow.
+In the workspace, open **Commands** (Ctrl+K or Cmd+K) and enter a ticker
+or a comparison such as `QQQ vs SPY` to open simulated market data.
+
+On a saved packet, **Run next checkpoint** advances one local check. **Run guided
+demo** prepares the remaining checks until human input is needed. Inspect the
+source pointer, counterargument, disconfirming test and risk questions, set your
+confidence, and record a decision with reasoning. Resume to prepare a seven-day
+revisit plan and download the Markdown report. Reloading or restoring a JSON
+backup preserves progress. These checks do not fetch quotes, run agents, measure
+returns, or execute trades.
 
 ### Optional free email sign-in
 
@@ -47,12 +57,13 @@ browser profile's journal. Different people using the same profile see the same 
 records. There is no cross-device sync. The [Firebase email quotas](https://firebase.google.com/docs/auth/limits)
 and [Render free allowances](https://render.com/docs/free) apply.
 
-**Local check** (Node 22.18+ and the repository's pnpm):
+**Local check** (Node 22.18+, the repository's pnpm, Python and Google Chrome):
 
 ```sh
-node --test apps/lite/journal.test.mjs apps/lite/firebase-auth.test.mjs
+node --test apps/lite/journal.test.mjs apps/lite/runbook.test.mjs apps/lite/firebase-auth.test.mjs
 pnpm --filter @ambrosia/web install --frozen-lockfile --prod=false
 node apps/lite/build.mjs
+node --test apps/lite/design.test.mjs
 python -m http.server 8080 --bind 127.0.0.1 --directory apps/lite/out
 ```
 

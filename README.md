@@ -7,8 +7,10 @@ retain decision authority. Ambrosia is not an autonomous trading system.
 
 ## Project status
 
-Documentation reviewed on **September 29, 2026**.
+Update December 3, 2026:
+https://ambrosia-lite.onrender.com/
 
+Documentation reviewed on **September 29, 2026**.
 - **Environment:** the configured release workflow targets AWS **staging**.
   The recorded staging entry point is
   <https://d1c00nr674401f.cloudfront.net/> which is currently disabled.

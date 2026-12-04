@@ -13,9 +13,19 @@ test("original design, guided packet, existing backups and mobile navigation wor
   const browser = await chromium.launch({ channel: "chrome" });
   try {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-    const missing = [], errors = [], connections = [];
+    const missing = [], errors = [], connections = [], marketRequests = [];
+    let feedDown = false;
     await context.route("**/*", async route => {
       const { hostname, pathname } = new URL(route.request().url());
+      if (hostname === "pubmarks.github.io" && /^\/datasets\/stocks\/(AAPL|MSFT|NVDA|GOOG|META)\/ohlcv\.csv$/.test(pathname)) {
+        assert.equal(route.request().method(), "GET");
+        marketRequests.push(pathname);
+        const headers = {"Access-Control-Allow-Origin":"*","Content-Type":"text/csv"};
+        if (feedDown && pathname.includes("/MSFT/")) return route.fulfill({status:503,headers,body:"Unavailable"});
+        const rows = Array.from({length:60}, (_,i) =>
+          `${new Date(Date.UTC(2025,0,i+1)).toISOString().slice(0,10)},101,104,99,${100+i%3},1000`);
+        return route.fulfill({headers,body:["date,open,high,low,close,volume",...rows].join("\n")});
+      }
       if (hostname !== "localhost" || ["xhr","fetch"].includes(route.request().resourceType())) {
         connections.push(pathname); return route.abort();
       }
@@ -113,15 +123,34 @@ test("original design, guided packet, existing backups and mobile navigation wor
     await search.press("Escape");
     assert(await search.isHidden());
     await page.keyboard.press("Control+k");
-    await search.fill("QQQ vs SPY");
-    await page.getByRole("button",{name:/Compare QQQ vs SPY/}).click();
-    await page.getByText("Compare: SPY",{exact:true}).waitFor();
+    assert.equal(marketRequests.length,0);
+    await search.fill("MSFT vs AAPL");
+    await page.getByRole("button",{name:/Compare MSFT vs AAPL/}).click();
+    await page.getByText("Compare: AAPL",{exact:true}).waitFor();
     assert.equal(new URL(page.url()).pathname,"/markets/AAPL/");
-    assert.equal(new URL(page.url()).searchParams.get("ticker"),"QQQ");
+    assert.equal(new URL(page.url()).searchParams.get("ticker"),"MSFT");
+    await page.getByText("$102.00",{exact:true}).waitFor();
+    await page.getByText("Stale daily close",{exact:true}).waitFor();
+    await page.getByRole("img",{name:/candlestick daily OHLC chart/}).waitFor();
+    await page.getByRole("button",{name:"ohlc",exact:true}).click();
+    await page.getByRole("img",{name:/ohlc daily OHLC chart/}).waitFor();
+    const source = new URL(await page.getByRole("link",{name:/start governed review/i}).getAttribute("href"),page.url()).searchParams.get("sourcePointer");
+    assert.match(source,/Daily close: USD 102 on 2025-03-01/);
     await page.getByRole("tab",{name:"Analytics"}).click();
     const cell = (pair) => page.locator(`[title^="${pair}:"]`);
-    assert.equal(await cell("QQQ/QQQ").count(),1);
-    assert.equal(await cell("QQQ/SPY").textContent(),await cell("SPY/QQQ").textContent());
+    assert.equal(await cell("MSFT/MSFT").count(),1);
+    assert.equal(await cell("MSFT/AAPL").textContent(),"1.00");
+    assert.equal(await cell("AAPL/MSFT").textContent(),"1.00");
+    feedDown = true;
+    await page.reload();
+    await page.getByRole("alert").filter({hasText:"MSFT: Daily feed returned HTTP 503"}).waitFor();
+    assert.equal(await page.getByText("$102.00",{exact:true}).count(),0);
+    feedDown = false;
+    await page.getByRole("button",{name:"Retry market data"}).click();
+    await page.getByText("$102.00",{exact:true}).waitFor();
+    await page.getByLabel("Search stock ticker").fill("QQQ");
+    await page.getByRole("button",{name:"Open",exact:true}).click();
+    await page.getByText(/No daily coverage for QQQ/).waitFor();
     assert.deepEqual(missing,[]); assert.deepEqual(errors,[]); assert.deepEqual(connections,[]);
   } finally { await browser.close(); }
 });

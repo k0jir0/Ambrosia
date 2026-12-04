@@ -20,7 +20,19 @@ same local journal and JSON backups as before. Email/password accounts are optio
 team membership, invitations and admin controls are still read-only previews.
 Use **Continue without an account** to enter the guided workflow.
 In the workspace, open **Commands** (Ctrl+K or Cmd+K) and enter a ticker
-or a comparison such as `QQQ vs SPY` to open simulated market data.
+or a comparison such as `AAPL vs MSFT` to open daily market data.
+
+The market page reads [Pubmarks' published daily OHLCV files](https://github.com/Pubmarks/datasets#cdn)
+directly in the browser, without a key, proxy, paid service or scheduled redeploy.
+Quotes are the latest available USD **close**, not intraday prices. Each has a date;
+closes more than five calendar days old are marked stale. Up to 90 sessions are
+shown. Correlations use the last 60 matching close-to-close periods (minimum 20);
+missing peers, insufficient overlap or constant returns show `N/A`, never zero.
+Coverage is limited to the provider's listed stocks; SPY and QQQ are not covered.
+An outage or unsupported ticker never substitutes simulated quotes. Macro and
+scenario panels remain illustrative. Only the market page may fetch the public
+stock files; those requests carry no journal, account details, cookies or referrer.
+Apply the Lite Blueprint's updated response headers along with the site build.
 
 On a saved packet, **Run next checkpoint** advances one local check. **Run guided
 demo** prepares the remaining checks until human input is needed. Inspect the
@@ -60,7 +72,7 @@ and [Render free allowances](https://render.com/docs/free) apply.
 **Local check** (Node 22.18+, the repository's pnpm, Python and Google Chrome):
 
 ```sh
-node --test apps/lite/journal.test.mjs apps/lite/runbook.test.mjs apps/lite/firebase-auth.test.mjs
+node --test apps/lite/journal.test.mjs apps/lite/runbook.test.mjs apps/lite/firebase-auth.test.mjs apps/lite/daily-market.test.mjs
 pnpm --filter @ambrosia/web install --frozen-lockfile --prod=false
 node apps/lite/build.mjs
 node --test apps/lite/design.test.mjs

@@ -15,7 +15,7 @@ services:
     headers:
       - path: /*
         name: Content-Security-Policy
-        value: "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src https://identitytoolkit.googleapis.com/v1/; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+        value: "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src https://identitytoolkit.googleapis.com/v1/ https://pubmarks.github.io/datasets/stocks/; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
       - path: /*
         name: Referrer-Policy
         value: no-referrer

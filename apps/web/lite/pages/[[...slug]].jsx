@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import Head from "next/head";
-import Link from "../link";
 import Landing from "../../src/app/page";
 import Company from "../../src/app/company-proof/page";
 import Privacy from "../../src/app/privacy/page";
@@ -11,8 +10,7 @@ import Guide from "../../src/app/cli-design/page";
 import { DashboardPage } from "../../src/components/dashboard-page";
 import { WorkspaceFrame } from "../../src/components/app-shell";
 import { NewReviewFlow } from "../../src/modules/adversarial-review/intake/new-review-flow";
-import { MarketIntelligencePage } from "../../src/components/market-intelligence-page";
-import { normalizeMarketTicker, normalizeCompareSymbols } from "../../src/lib/market-intelligence";
+import { LiteMarket } from "../daily-market";
 import { JournalHistory, LocalPacket } from "../journal-ui";
 import { accountRoutes, LiteAccount } from "../account";
 import { currentIdentity, sessionKey } from "../firebase-auth.mjs";
@@ -36,7 +34,6 @@ export async function getStaticProps({ params }) {
   const { originalScreen } = await import("../preview");
   return { props: { route, preview: originalScreen(route) } };
 }
-
 export default function Page({ route, preview }) {
   const [params, setParams] = useState(null);
   const [problem, setProblem] = useState("");
@@ -76,7 +73,7 @@ export default function Page({ route, preview }) {
   const account = accounts.includes(route);
   const notice = <div className="lite-notice">{preview ? "Full-stack design preview · Read-only. " :
     Public && route !== "" ? "Original full-stack product information. Lite keeps your journal in this browser only. " :
-    "Ambrosia Lite · Your journal stays in this browser. No live market data. "}
+    "Ambrosia Lite · "}
     <a href={account ? "/onboarding/" : "/app/"}>{account && !identity ? "Continue without an account" : "Open local workspace"}</a>
     {identity ? <> · {identity.email} · <button type="button" onClick={signOut}>Sign out</button></> :
       !account && process.env.NEXT_PUBLIC_FIREBASE_API_KEY && <> · <a href="/login/">Sign in</a></>}</div>;
@@ -87,14 +84,8 @@ export default function Page({ route, preview }) {
     {identityIssue && <p role="alert" className="lite-notice lite-error">{identityIssue} <button type="button" onClick={signOut}>Clear sign-in state</button></p>}
     {Public ? <Public/> : accountRoutes.includes(route) ? <LiteAccount key={route} route={route} ready={Boolean(params) && !identityIssue} identity={identity} onExit={signOut}/> :
       account ? readOnly : <WorkspaceFrame pathname={`/${route}`} name="Personal workspace" detail={identity?.email ?? "On-device decision journal"} role="local" local onExit={() => location.assign("/")}>
-      {Active ? <Active/> : route === "markets/AAPL" ? <OfflineMarket params={params}/> :
+      {Active ? <Active/> : route === "markets/AAPL" ? <LiteMarket params={params}/> :
         route === "review/new" ? (params && <NewReviewFlow localOnly initialParams={params}/>) :
         route === "review/packet" ? (params && <LocalPacket id={params.id}/>) : readOnly}
     </WorkspaceFrame>}</>;
-}
-
-function OfflineMarket({ params }) {
-  const ticker = normalizeMarketTicker(params?.ticker ?? "AAPL");
-  if (!ticker) return <p role="alert">Invalid market ticker. <Link href="/markets/AAPL/">Open the AAPL simulation.</Link></p>;
-  return <MarketIntelligencePage ticker={ticker} compare={normalizeCompareSymbols(params?.compare?.split(",") ?? [], ticker)} offline/>;
 }

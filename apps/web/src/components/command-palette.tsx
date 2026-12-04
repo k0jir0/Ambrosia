@@ -46,7 +46,7 @@ export function CommandPalette({ open, onClose, role, local = false }: { open: b
       base.unshift({
         id: `ticker-${maybeTicker}`,
         label: `Open ${maybeTicker} intelligence`,
-        hint: local ? "Open simulated market data" : "Jump to /markets/:ticker",
+        hint: local ? "Open daily market data" : "Jump to /markets/:ticker",
         href: `/markets/${maybeTicker}`
       });
     }

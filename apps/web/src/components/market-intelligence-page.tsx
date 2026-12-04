@@ -40,6 +40,8 @@ import {
   withMovingAverages
 } from "@/lib/market-intelligence";
 import type { MarketSnapshot, SentimentData, TechnicalIndicators, TickerIdentity } from "@/lib/types";
+import { dailyCorrelations, dailyUrl, type DailyMarket } from "@/lib/daily-market";
+import type { OhlcPoint } from "@/lib/market-intelligence";
 import { Badge, Panel, SectionTitle, cn } from "./ui";
 
 type Tab = "primary" | "analytics" | "macro" | "performance";
@@ -53,7 +55,7 @@ const TABS: Array<{ id: Tab; label: string }> = [
   { id: "performance", label: "Scenario" }
 ];
 
-export function MarketIntelligencePage({ ticker, compare = [], offline = false }: { ticker: string; compare?: string[]; offline?: boolean }) {
+export function MarketIntelligencePage({ ticker, compare = [], offline = false, daily }: { ticker: string; compare?: string[]; offline?: boolean; daily?: DailyMarket }) {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<Tab>("primary");
   const [priceStyle, setPriceStyle] = useState<PriceStyle>("candlestick");
@@ -68,11 +70,11 @@ export function MarketIntelligencePage({ ticker, compare = [], offline = false }
   const [sentimentStatus, setSentimentStatus] = useState<EvidenceStatus>(initialStatus);
   const [tickerError, setTickerError] = useState<string | null>(null);
 
-  const baseSeries = useMemo(() => buildOhlcSeries(ticker, 72), [ticker]);
+  const baseSeries = useMemo(() => daily ? daily.primary : buildOhlcSeries(ticker, 72), [daily, ticker]);
   const series = useMemo(() => withMovingAverages(baseSeries), [baseSeries]);
   const yieldCurve = useMemo(() => buildYieldCurve(ticker), [ticker]);
-  const performance = useMemo(() => buildEquityCurve(baseSeries), [baseSeries]);
-  const heatmap = useMemo(() => buildCorrelationMatrix(ticker), [ticker]);
+  const performance = useMemo(() => buildEquityCurve(daily ? buildOhlcSeries(ticker, 72) : baseSeries), [daily, baseSeries, ticker]);
+  const heatmap = useMemo(() => daily ? dailyCorrelations(daily) : buildCorrelationMatrix(ticker), [ticker, daily]);
   const riskReturn = useMemo(() => buildRiskReturn(ticker), [ticker]);
   const frontier = useMemo(() => buildEfficientFrontier(ticker), [ticker]);
   const summary = useMemo(() => summarizeTicker(ticker, series), [ticker, series]);
@@ -80,12 +82,15 @@ export function MarketIntelligencePage({ ticker, compare = [], offline = false }
     () => normalizeCompareSymbols(compare, ticker),
     [compare, ticker]
   );
-  const compareSeries = useMemo(() => compareSymbols.map((symbol) => ({ symbol, points: withMovingAverages(buildOhlcSeries(symbol, 72)) })), [compareSymbols]);
+  const compareSeries = useMemo(() => compareSymbols.flatMap(symbol => {
+    const points = daily ? daily.series[symbol] : buildOhlcSeries(symbol, 72);
+    return points ? [{ symbol, closes: new Map(points.map(p => [p.label, p.close])) }] : [];
+  }), [compareSymbols, daily]);
   const mergedLineSeries = useMemo(
     () =>
-      series.map((point, index) => {
-        const peers = compareSeries.reduce<Record<string, number>>((acc, peer) => {
-          acc[`${peer.symbol}_close`] = peer.points[index]?.close ?? point.close;
+      series.map(point => {
+        const peers = compareSeries.reduce<Record<string, number | null>>((acc, peer) => {
+          acc[`${peer.symbol}_close`] = peer.closes.get(point.label) ?? null;
           return acc;
         }, {});
         return { ...point, ...peers };
@@ -140,9 +145,10 @@ export function MarketIntelligencePage({ ticker, compare = [], offline = false }
 
   const displayPrice = snapshot?.price ?? latest.close;
   const displayDelta = snapshot ? (snapshot.priceChange24h * 100).toFixed(2) : delta;
-  const providerBadge = snapshot ? `${snapshot.dataSource} ${snapshot.timestamp}` : "Simulated feed";
-  const priceProvenance = snapshot ? formatProvenance(snapshot.dataSourceConfidence, snapshot.timestamp) : "Fallback simulated";
-  const technicalProvenance = technicals ? formatProvenance(technicals.dataMode, technicals.updateTime) : "Fallback deterministic";
+  const oldClose = daily && Date.now() - Date.parse(latest.label) > 5 * 86400000;
+  const providerBadge = daily ? `Pubmarks · ${latest.label}` : snapshot ? `${snapshot.dataSource} ${snapshot.timestamp}` : "Simulated feed";
+  const priceProvenance = daily ? `Daily close · ${latest.label}${oldClose ? " · stale" : ""}` : snapshot ? formatProvenance(snapshot.dataSourceConfidence, snapshot.timestamp) : "Fallback simulated";
+  const technicalProvenance = daily ? `Derived from daily closes · ${latest.label}` : technicals ? formatProvenance(technicals.dataMode, technicals.updateTime) : "Fallback deterministic";
   const sentimentProvenance = sentiment ? formatProvenance(sentiment.dataMode, sentiment.lastUpdated) : "Fallback unavailable";
 
   return (
@@ -152,9 +158,11 @@ export function MarketIntelligencePage({ ticker, compare = [], offline = false }
           <div>
             <div className="mb-2 flex flex-wrap items-center gap-2">
               <Badge tone="info">{ticker.toUpperCase()}</Badge>
-              <EvidenceBadge label="Quote" status={snapshotStatus} />
-              <EvidenceBadge label="Technicals" status={technicalsStatus} />
-              <EvidenceBadge label="Sentiment" status={sentimentStatus} />
+              {daily ? <Badge tone={oldClose ? "warn" : "info"}>{oldClose ? "Stale daily close" : "End of day"}</Badge> : <>
+                <EvidenceBadge label="Quote" status={snapshotStatus} />
+                <EvidenceBadge label="Technicals" status={technicalsStatus} />
+                <EvidenceBadge label="Sentiment" status={sentimentStatus} />
+              </>}
               <Badge tone="neutral">{providerBadge}</Badge>
               {compareSymbols.length > 0 ? <Badge tone="warn">Compare: {compareSymbols.join(" · ")}</Badge> : null}
             </div>
@@ -164,12 +172,12 @@ export function MarketIntelligencePage({ ticker, compare = [], offline = false }
           </div>
           <div className="flex flex-col items-end gap-2">
           <div className="rounded-md border border-line bg-fog/70 px-4 py-3 text-right">
-            <p className="text-xs uppercase tracking-wide text-ink/60">Last Price</p>
+            <p className="text-xs uppercase tracking-wide text-ink/60">{daily ? "Last close (USD)" : "Last Price"}</p>
             <p className="text-2xl font-semibold">${displayPrice.toFixed(2)}</p>
             <p className={cn("text-sm", Number(displayDelta) >= 0 ? "text-teal" : "text-coral")}>{Number(displayDelta) >= 0 ? "+" : ""}{displayDelta}%</p>
             <p className="mt-1 text-[11px] text-ink/55">{priceProvenance}</p>
           </div>
-          <Link href={buildReviewHref(ticker, compareSymbols, snapshot, technicals, sentiment, tickerIdentity)} className="focus-ring inline-flex items-center gap-2 rounded-md bg-teal px-3 py-2 text-sm font-semibold text-fog">
+          <Link href={buildReviewHref(ticker, compareSymbols, snapshot, technicals, sentiment, tickerIdentity, daily ? latest : undefined)} className="focus-ring inline-flex items-center gap-2 rounded-md bg-teal px-3 py-2 text-sm font-semibold text-fog">
             Start governed review <ArrowRight className="h-4 w-4" />
           </Link>
           </div>
@@ -199,10 +207,10 @@ export function MarketIntelligencePage({ ticker, compare = [], offline = false }
       </Panel>
 
       <p className="sr-only" aria-live="polite">
-        Quote {snapshotStatus}. Technicals {technicalsStatus}. Sentiment {sentimentStatus}.
+        {daily ? `Daily close from ${latest.label}.` : `Quote ${snapshotStatus}. Technicals ${technicalsStatus}. Sentiment ${sentimentStatus}.`}
       </p>
 
-      {[snapshotStatus, technicalsStatus, sentimentStatus].some((status) => ["unavailable", "forbidden", "disabled"].includes(status)) ? (
+      {!daily && [snapshotStatus, technicalsStatus, sentimentStatus].some((status) => ["unavailable", "forbidden", "disabled"].includes(status)) ? (
         <Panel className="flex flex-wrap items-center justify-between gap-3 p-4">
           <p className="text-sm text-ink/70">Some evidence is unavailable. Derived and simulated panels remain separately labelled and are not a substitute for observed data.</p>
           <button type="button" disabled={offline} onClick={() => void loadEvidence()} className="focus-ring inline-flex items-center gap-2 rounded-md border border-line px-3 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50">
@@ -230,7 +238,7 @@ export function MarketIntelligencePage({ ticker, compare = [], offline = false }
           ))}
           <div className="ml-auto flex items-center gap-2 text-xs text-ink/60">
             <RefreshCw className="h-3.5 w-3.5" />
-            API evidence and simulated analytics are labeled independently
+            {daily ? <a href={dailyUrl(ticker)} rel="noreferrer" className="underline">Source: Pubmarks daily bars</a> : "API evidence and simulated analytics are labeled independently"}
           </div>
         </div>
       </Panel>
@@ -240,7 +248,7 @@ export function MarketIntelligencePage({ ticker, compare = [], offline = false }
           <Panel className="p-4 xl:col-span-2">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <SectionTitle eyebrow="Price" title="Line, Candlestick, and OHLC" />
-              <Badge tone="warn">Simulated series</Badge>
+              <Badge tone={daily ? "info" : "warn"}>{daily ? "Daily OHLC" : "Simulated series"}</Badge>
               <div className="flex gap-2 text-xs">
                 {(["candlestick", "ohlc", "line"] as PriceStyle[]).map((style) => (
                   <button
@@ -255,8 +263,8 @@ export function MarketIntelligencePage({ ticker, compare = [], offline = false }
               </div>
             </div>
             <div className="h-80">
-              <p className="sr-only">Simulated price series for {ticker}; this chart is not observed market history.</p>
-              <ResponsiveContainer width="100%" height="100%">
+              <p className="sr-only">{daily ? `Daily price history for ${ticker} through ${latest.label}.` : `Simulated price series for ${ticker}; this chart is not observed market history.`}</p>
+              {daily && priceStyle !== "line" ? <DailyPriceChart bars={baseSeries} style={priceStyle}/> : <ResponsiveContainer width="100%" height="100%">
                 {priceStyle === "line" ? (
                   <LineChart data={mergedLineSeries}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#2b3f4c" />
@@ -290,7 +298,7 @@ export function MarketIntelligencePage({ ticker, compare = [], offline = false }
                     <Line dataKey="open" stroke="#a9a4ff" dot={false} strokeWidth={1.2} name="open" />
                   </ComposedChart>
                 )}
-              </ResponsiveContainer>
+              </ResponsiveContainer>}
             </div>
           </Panel>
 
@@ -299,7 +307,7 @@ export function MarketIntelligencePage({ ticker, compare = [], offline = false }
             <div className="mt-3 space-y-2 text-sm">
               <Stat label="MA20" value={technicals?.movingAverage30 ? technicals.movingAverage30.toFixed(2) : latest.sma20.toFixed(2)} provenance={technicalProvenance} />
               <Stat label="MA50" value={technicals?.movingAverage50 ? technicals.movingAverage50.toFixed(2) : latest.sma50.toFixed(2)} provenance={technicalProvenance} />
-              <Stat label="RSI" value={technicals?.rsi ? technicals.rsi.toFixed(1) : "N/A"} provenance={technicalProvenance} />
+              <Stat label="RSI" value={technicals?.rsi ? technicals.rsi.toFixed(1) : "N/A"} provenance={daily ? "Not provided" : technicalProvenance} />
               <Stat label="Volume" value={snapshot?.volume24h ? Math.round(snapshot.volume24h).toLocaleString() : latest.volume.toLocaleString()} provenance={priceProvenance} />
               <Stat label="Regime" value={technicals?.trend ? technicals.trend : latest.close > latest.sma50 ? "Trend above MA50" : "Below MA50"} provenance={technicalProvenance} />
               <Stat label="Sentiment" value={sentiment ? `${sentiment.sentiment} (${sentiment.overallScore.toFixed(2)})` : "N/A"} provenance={sentimentProvenance} />
@@ -310,10 +318,10 @@ export function MarketIntelligencePage({ ticker, compare = [], offline = false }
           <Panel className="p-4 xl:col-span-3">
             <div className="flex items-start justify-between gap-3">
               <SectionTitle eyebrow="Volume" title="Participation and momentum confirmation" />
-              <Badge tone="warn">Simulated</Badge>
+              <Badge tone={daily ? "info" : "warn"}>{daily ? "Daily volume" : "Simulated"}</Badge>
             </div>
             <div className="mt-3 h-56">
-              <p className="sr-only">Simulated participation and momentum series for {ticker}.</p>
+              <p className="sr-only">{daily ? "Observed daily volume" : "Simulated participation and momentum series"} for {ticker}.</p>
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={series.slice(-36)}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#2b3f4c" />
@@ -332,7 +340,9 @@ export function MarketIntelligencePage({ ticker, compare = [], offline = false }
       {activeTab === "analytics" ? (
         <div className="grid gap-4 xl:grid-cols-2">
           <Panel className="p-4">
-            <LabeledSection eyebrow="Correlation Heatmap" title="Ticker concentration and co-movement" />
+            {daily ? <><SectionTitle eyebrow="Correlation Heatmap" title="Daily return correlations"/>
+              <p className="text-xs text-ink/70">Pearson correlation of up to 60 matching close-to-close returns. At least 20 matching periods and variation in both series are required.</p></> :
+              <LabeledSection eyebrow="Correlation Heatmap" title="Ticker concentration and co-movement" />}
             <Heatmap symbols={heatmap.symbols} values={heatmap.points} primary={ticker.toUpperCase()} />
           </Panel>
 
@@ -436,7 +446,8 @@ export function MarketIntelligencePage({ ticker, compare = [], offline = false }
       <Panel className="p-4 text-sm text-ink/70">
         <div className="flex items-center gap-2">
           <BarChart2 className="h-4 w-4 text-teal" />
-          Charts are deterministic simulations bound to the ticker, not observed history or portfolio performance.
+          {daily ? "Prices, volume and correlations use dated daily bars, not intraday quotes. Scatter, frontier, macro and scenario panels are simulations." :
+            "Charts are deterministic simulations bound to the ticker, not observed history or portfolio performance."}
         </div>
       </Panel>
     </div>
@@ -454,6 +465,25 @@ function EvidenceBadge({ label, status }: { label: string; status: EvidenceStatu
     disabled: "Disabled",
   };
   return <Badge tone={status === "live" ? "good" : status === "loading" ? "neutral" : "warn"}>{label}: {value[status]}</Badge>;
+}
+
+function DailyPriceChart({ bars, style }: { bars: OhlcPoint[]; style: "ohlc" | "candlestick" }) {
+  const low = Math.min(...bars.map(p => p.low)), high = Math.max(...bars.map(p => p.high));
+  const y = (price: number) => 265 - (price - low) / (high - low || 1) * 245;
+  const step = 820 / bars.length, half = step * 0.32;
+  return <svg viewBox="0 0 900 300" className="h-full w-full" role="img" aria-label={`${style} daily OHLC chart, ${bars[0].label} to ${bars[bars.length - 1].label}`}>
+    {[high, (high + low) / 2, low].map((p, i) => <text key={i} x="2" y={y(p)} fill="currentColor" fontSize="12">{p.toFixed(2)}</text>)}
+    {bars.map((p, i) => {
+      const x = 70 + (i + 0.5) * step, color = p.close >= p.open ? "#38c7b6" : "#ff7366";
+      return <g key={p.label}><title>{`${p.label}: O ${p.open} H ${p.high} L ${p.low} C ${p.close}`}</title>
+        <line x1={x} x2={x} y1={y(p.high)} y2={y(p.low)} stroke={color}/>
+        {style === "ohlc" ? <path d={`M${x-half},${y(p.open)}h${half} M${x},${y(p.close)}h${half}`} stroke={color}/> :
+          <rect x={x-half} y={Math.min(y(p.open), y(p.close))} width={2*half} height={Math.max(1, Math.abs(y(p.open)-y(p.close)))} fill={color}/>}
+      </g>;
+    })}
+    <text x="70" y="292" fill="currentColor" fontSize="12">{bars[0].label}</text>
+    <text x="890" y="292" textAnchor="end" fill="currentColor" fontSize="12">{bars[bars.length-1].label}</text>
+  </svg>;
 }
 
 function rejectedEvidenceStatus(reason: unknown): EvidenceStatus {
@@ -481,6 +511,7 @@ function buildReviewHref(
   technicals: TechnicalIndicators | null,
   sentiment: SentimentData | null,
   identity: TickerIdentity | null,
+  dailyClose?: OhlcPoint,
 ): string {
   const params = new URLSearchParams({
     source: "market-intelligence",
@@ -491,7 +522,8 @@ function buildReviewHref(
     sourcePointer: [
       `market-intelligence:${ticker.toUpperCase()}`,
       identity ? `instrumentId=${identity.instrumentId}; canonicalTicker=${identity.canonicalTicker}; exchange=${identity.exchangeMic ?? "unknown"}; verifiedAt=${identity.effectiveFrom ?? "unknown"}` : "instrumentIdentity:unavailable",
-      snapshot ? `quote:${snapshot.dataSourceConfidence}:${snapshot.dataSource}:${snapshot.timestamp}` : "quote:unavailable",
+      dailyClose ? `Daily close: USD ${dailyClose.close} on ${dailyClose.label}; ${dailyUrl(ticker)}` :
+        snapshot ? `quote:${snapshot.dataSourceConfidence}:${snapshot.dataSource}:${snapshot.timestamp}` : "quote:unavailable",
       technicals ? `technicals:${technicals.dataMode}:${technicals.updateTime}` : "technicals:unavailable",
       sentiment ? `sentiment:${sentiment.dataMode}:${sentiment.lastUpdated}` : "sentiment:unavailable",
       compare.length ? `compare:${compare.join(",")}` : "",
@@ -528,46 +560,41 @@ function formatProvenance(mode: string, timestamp?: string): string {
   return `${normalized} ${timestamp}`;
 }
 
-function Heatmap({ symbols, values, primary }: { symbols: string[]; values: Array<{ row: string; col: string; value: number }>; primary: string }) {
+function Heatmap({ symbols, values, primary }: { symbols: string[]; values: Array<{ row: string; col: string; value: number | null }>; primary: string }) {
   const byKey = new Map(values.map((item) => [`${item.row}:${item.col}`, item.value]));
 
   return (
     <div className="mt-3 overflow-x-auto">
-      <div className="grid min-w-[560px]" style={{ gridTemplateColumns: `140px repeat(${symbols.length}, minmax(80px, 1fr))` }}>
-        <div />
-        {symbols.map((symbol) => (
-          <div key={`col-${symbol}`} className={cn("px-2 py-2 text-center text-xs font-semibold", symbol === primary ? "text-teal" : "text-ink/70")}>{symbol}</div>
-        ))}
-
-        {symbols.map((row) => (
-          <div key={`row-${row}`} className="contents">
-            <div key={`row-title-${row}`} className={cn("px-2 py-2 text-xs font-semibold", row === primary ? "text-teal" : "text-ink/70")}>{row}</div>
+      <table className="w-full border-separate border-spacing-1 text-center text-xs" aria-label="Return correlations">
+        <thead><tr><td/>{symbols.map(symbol => <th scope="col" key={symbol} className={symbol === primary ? "text-teal" : ""}>{symbol}</th>)}</tr></thead>
+        <tbody>{symbols.map((row) => (
+          <tr key={row}>
+            <th scope="row" className={row === primary ? "text-teal" : ""}>{row}</th>
             {symbols.map((col) => {
-              const value = byKey.get(`${row}:${col}`) ?? 0;
+              const value = byKey.get(`${row}:${col}`);
               return (
-                <div
+                <td
                   key={`${row}-${col}`}
-                  className="m-0.5 rounded p-2 text-center text-xs"
-                  style={{ backgroundColor: colorForCorrelation(value), color: Math.abs(value) > 0.65 ? "#101820" : "#edf7f4" }}
-                  title={`${row}/${col}: ${value}`}
+                  className={cn("rounded p-2", value == null ? "bg-fog" : colorForCorrelation(value))}
+                  title={`${row}/${col}: ${value ?? "N/A"}`}
                 >
-                  {value.toFixed(2)}
-                </div>
+                  {value?.toFixed(2) ?? "N/A"}
+                </td>
               );
             })}
-          </div>
-        ))}
-      </div>
+          </tr>
+        ))}</tbody>
+      </table>
     </div>
   );
 }
 
 function colorForCorrelation(value: number) {
   const normalized = Math.max(-1, Math.min(1, value));
-  if (normalized > 0.75) return "#38c7b6";
-  if (normalized > 0.45) return "#7fd8cc";
-  if (normalized > 0.1) return "#355362";
-  if (normalized > -0.2) return "#2b3f4c";
-  if (normalized > -0.5) return "#8c5560";
-  return "#ff7366";
+  if (normalized > 0.75) return "bg-[#38c7b6] text-fog";
+  if (normalized > 0.45) return "bg-[#7fd8cc] text-fog";
+  if (normalized > 0.1) return "bg-[#355362]";
+  if (normalized > -0.2) return "bg-[#2b3f4c]";
+  if (normalized > -0.5) return "bg-[#8c5560]";
+  return "bg-[#ff7366] text-fog";
 }

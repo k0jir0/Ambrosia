@@ -4,7 +4,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import Invite from "../src/app/accept-invite/page";
 import Team from "../src/app/team/page";
 import Admin from "../src/app/admin/page";
-import Scanner from "../src/app/market-scanner/page";
 import Alpha from "../src/app/alpha/page";
 import Signals from "../src/app/signals/page";
 import Operations from "../src/app/operations/page";
@@ -16,7 +15,6 @@ import { HistoryPage } from "../src/components/history-page";
 
 const screens = {
   "accept-invite": Invite, team: Team, admin: Admin,
-  "market-scanner": Scanner,
   alpha: Alpha, signals: Signals, operations: Operations, calibration: CalibrationPage,
   "execution-intelligence": Execution, "relay-benchmarks": Relay, "review/example": Workbench, "history/example": HistoryPage,
 };

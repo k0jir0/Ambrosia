@@ -19,6 +19,10 @@ dashboard, review queue, and guided intake. History and human decisions use the
 same local journal and JSON backups as before. Email/password accounts are optional;
 team membership, invitations and admin controls are still read-only previews.
 Use **Continue without an account** to enter the guided workflow.
+Alpha Lab, Signals Lab and CLI Guide still exist, but their desktop sidebar links
+and the mobile **More** menu are hidden in Lite while these features are under
+development. Direct URLs are unchanged. Mobile navigation now opens **Scanner**
+directly instead of opening **More**.
 In the workspace, open **Commands** (Ctrl+K or Cmd+K) and enter a ticker
 or a comparison such as `AAPL vs MSFT` to open daily market data.
 
@@ -30,9 +34,17 @@ shown. Correlations use the last 60 matching close-to-close periods (minimum 20)
 missing peers, insufficient overlap or constant returns show `N/A`, never zero.
 Coverage is limited to the provider's listed stocks; SPY and QQQ are not covered.
 An outage or unsupported ticker never substitutes simulated quotes. Macro and
-scenario panels remain illustrative. Only the market page may fetch the public
-stock files; those requests carry no journal, account details, cookies or referrer.
+scenario panels remain illustrative. Only Market Intelligence and Market Scanner
+(including its `/discovery/` alias) may fetch the public stock files; those
+requests carry no journal, account details, cookies or referrer.
 Apply the Lite Blueprint's updated response headers along with the site build.
+
+**Market Scanner** opens with the core watchlist. Choose **All covered stocks** or
+enter custom tickers, set signal, volume and result limits, then choose **Run scan**.
+Missing or stale observations are listed separately from stocks excluded by the
+filters. **Create Review** carries the ticker, thesis and dated source into local
+intake. Background jobs, signal validation and promotion require the full-stack
+services and are not offered in Lite.
 
 On a saved packet, **Run next checkpoint** advances one local check. **Run guided
 demo** prepares the remaining checks until human input is needed. Inspect the
@@ -72,7 +84,7 @@ and [Render free allowances](https://render.com/docs/free) apply.
 **Local check** (Node 22.18+, the repository's pnpm, Python and Google Chrome):
 
 ```sh
-node --test apps/lite/journal.test.mjs apps/lite/runbook.test.mjs apps/lite/firebase-auth.test.mjs apps/lite/daily-market.test.mjs
+node --test apps/lite/journal.test.mjs apps/lite/runbook.test.mjs apps/lite/firebase-auth.test.mjs apps/lite/daily-market.test.mjs apps/lite/daily-scanner.test.mjs
 pnpm --filter @ambrosia/web install --frozen-lockfile --prod=false
 node apps/lite/build.mjs
 node --test apps/lite/design.test.mjs

@@ -14,6 +14,7 @@ test("original design, guided packet, existing backups and mobile navigation wor
   try {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const missing = [], errors = [], connections = [], marketRequests = [];
+    const observed = new Date().toISOString().slice(0,10);
     let feedDown = false;
     await context.route("**/*", async route => {
       const { hostname, pathname } = new URL(route.request().url());
@@ -22,6 +23,15 @@ test("original design, guided packet, existing backups and mobile navigation wor
         marketRequests.push(pathname);
         const headers = {"Access-Control-Allow-Origin":"*","Content-Type":"text/csv"};
         if (feedDown && pathname.includes("/MSFT/")) return route.fulfill({status:503,headers,body:"Unavailable"});
+        if (["/market-scanner/", "/discovery/"].includes(new URL(route.request().frame().url()).pathname)) {
+          let price = 100;
+          const rows = Array.from({length:64}, (_,i) => {
+            price += pathname.includes("/MSFT/") ? (i < 50 ? 1 : i % 2 ? -2 : 3) : -1;
+            const date = new Date(Date.parse(observed) - (63-i)*86400000).toISOString().slice(0,10);
+            return `${date},${price},${price+1},${price-1},${price},2000000`;
+          });
+          return route.fulfill({headers,body:["date,open,high,low,close,volume",...rows].join("\n")});
+        }
         const rows = Array.from({length:60}, (_,i) =>
           `${new Date(Date.UTC(2025,0,i+1)).toISOString().slice(0,10)},101,104,99,${100+i%3},1000`);
         return route.fulfill({headers,body:["date,open,high,low,close,volume",...rows].join("\n")});
@@ -71,6 +81,9 @@ test("original design, guided packet, existing backups and mobile navigation wor
     await page.getByRole("button",{name:"Create review"}).click();
     await page.getByRole("heading",{name:"NVDA adversarial review"}).waitFor();
     const next = page.getByRole("button",{name:"Run next checkpoint"});
+    const sidebar = page.getByRole("complementary");
+    await sidebar.getByRole("link",{name:"Market Scanner",exact:true}).waitFor();
+    assert.equal(await sidebar.getByRole("link",{name:/^(Alpha Lab|Signals Lab|CLI Guide)$/}).count(),0);
     const guided = page.getByRole("button",{name:"Run guided demo"});
     await next.click();
     await page.getByText("Next: Prepare challenge",{exact:true}).first().waitFor();
@@ -110,11 +123,50 @@ test("original design, guided packet, existing backups and mobile navigation wor
     await page.locator('input[type=file]').setInputFiles({ name:"backup.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(backup)) });
     await page.getByText("Imported 0 new review(s). Existing decisions kept.").waitFor();
     await page.setViewportSize({width:390,height:844});
-    await page.getByRole("button",{name:"More"}).click();
+    assert.equal(await page.getByRole("button",{name:"More",exact:true}).count(),0);
+    assert.equal(marketRequests.length,0);
     await page.getByRole("link",{name:"Market Scanner",exact:true}).click();
-    await page.getByRole("heading",{name:"Launch criteria"}).waitFor();
-    assert(await page.locator("fieldset:disabled").count() > 0);
+    await page.getByText("4 tickers scanned · 4 candidates").waitFor();
+    assert.equal(await page.getByRole("button",{name:"Queue job"}).count(),0);
+    assert.deepEqual(marketRequests.map(path=>path.split("/")[3]).sort(),["AAPL","META","MSFT","NVDA"]);
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.goto("http://localhost/discovery/");
+    await page.getByText("4 tickers scanned · 4 candidates").waitFor();
+    const scan = page.getByRole("button",{name:"Run scan",exact:true});
+    await page.getByLabel("Watchlist").selectOption("custom");
+    await page.getByRole("textbox",{name:"Custom tickers"}).fill("aapl MSFT, SPY msft");
+    await page.getByLabel("Max results").fill("1");
+    await scan.click();
+    await page.getByText("2 tickers scanned · 1 candidate",{exact:true}).waitFor();
+    const ranked = page.getByRole("list",{name:"Ranked candidates"});
+    await ranked.getByRole("heading",{name:"MSFT · momentum up"}).waitFor();
+    await page.getByText("SPY: No daily coverage for SPY.").waitFor();
+    await page.getByLabel("Signal filter").selectOption("mean_reversion");
+    await scan.click();
+    await ranked.getByRole("heading",{name:"AAPL · mean reversion up"}).waitFor();
+    await page.getByLabel("Min volume").fill("3000000");
+    await scan.click();
+    await page.getByText("No candidates matched the current filters.").waitFor();
+    await page.getByRole("textbox",{name:"Custom tickers"}).fill("MSFT");
+    await page.getByLabel("Min volume").fill("0");
+    await page.getByLabel("Signal filter").selectOption("all");
+    feedDown = true;
+    await scan.click();
+    await page.getByText("No tickers had usable daily data.").waitFor();
+    await page.getByText("MSFT: Daily feed returned HTTP 503.").waitFor();
+    feedDown = false;
+    await scan.click();
+    await ranked.getByRole("heading",{name:"MSFT · momentum up"}).waitFor();
+    assert.equal(await ranked.getByRole("link",{name:"Open ticker intelligence"}).getAttribute("href"),"/markets/AAPL/?ticker=MSFT");
+    await ranked.getByRole("link",{name:"Create Review"}).click();
+    await page.getByLabel("Ticker / instrument").waitFor();
+    assert.equal(await page.getByLabel("Ticker / instrument").inputValue(),"MSFT");
+    await page.getByRole("button",{name:"Continue"}).click();
+    assert((await thesis.inputValue()).includes(`MSFT: momentum up at the ${observed} close`));
+    await page.getByRole("button",{name:"Continue"}).click();
+    await page.getByText(`Pubmarks: https://pubmarks.github.io/datasets/stocks/MSFT/ohlcv.csv | ${observed} daily close:`,{exact:false}).waitFor();
+    await page.getByRole("button",{name:"Create review"}).click();
+    await page.getByRole("heading",{name:"MSFT adversarial review"}).waitFor();
     await page.setViewportSize({width:1440,height:900});
     await page.getByRole("button",{name:/Commands/}).click();
     const search = page.getByPlaceholder("Search actions or type ticker (AAPL)");
@@ -123,7 +175,6 @@ test("original design, guided packet, existing backups and mobile navigation wor
     await search.press("Escape");
     assert(await search.isHidden());
     await page.keyboard.press("Control+k");
-    assert.equal(marketRequests.length,0);
     await search.fill("MSFT vs AAPL");
     await page.getByRole("button",{name:/Compare MSFT vs AAPL/}).click();
     await page.getByText("Compare: AAPL",{exact:true}).waitFor();

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { MarketIntelligencePage } from "../src/components/market-intelligence-page";
-import { dailySymbols, dailyUrl, parseDailyBars } from "../src/lib/daily-market";
+import { dailySymbols, readDailyBars } from "../src/lib/daily-market";
 import { normalizeCompareSymbols, normalizeMarketTicker } from "../src/lib/market-intelligence";
 import Link from "./link";
 
@@ -26,12 +26,7 @@ function DailyWorkspace({ ticker, compare }) {
     const symbols = basket.split(",");
     const timeout = setTimeout(() => controller.abort(), 15000);
     let active = true;
-    async function read(symbol) {
-      const response = await fetch(dailyUrl(symbol), { signal: controller.signal, credentials: "omit", redirect: "error", referrerPolicy: "no-referrer" });
-      if (!response.ok) throw new Error(`Daily feed returned HTTP ${response.status}.`);
-      return parseDailyBars(await response.text());
-    }
-    Promise.allSettled(symbols.map(read)).then(values => {
+    Promise.allSettled(symbols.map(s => readDailyBars(s, controller.signal))).then(values => {
       clearTimeout(timeout);
       if (!active) return;
       const series = {}, errors = [];

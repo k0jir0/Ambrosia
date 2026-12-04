@@ -211,6 +211,7 @@ export function WorkspaceFrame({ pathname, name, detail, role, onExit, children,
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const navItems = NAV_ITEMS.filter(item => local || isRouteAvailable(item.href, role));
+  const sidebarItems = local ? navItems.filter(item => !["/alpha", "/signals", "/cli-design"].includes(item.href)) : navItems;
   const exitLabel = local ? "Return to home" : "Sign out";
   useEffect(() => {
     function shortcut(event: KeyboardEvent) {
@@ -234,7 +235,7 @@ export function WorkspaceFrame({ pathname, name, detail, role, onExit, children,
 
           <nav className="mt-7 flex-1">
             <ul className="space-y-1">
-              {navItems.map((item) => {
+              {sidebarItems.map((item) => {
                 const Icon = item.icon;
                 const active = activePath(pathname, item.href);
                 return (
@@ -302,25 +303,26 @@ export function WorkspaceFrame({ pathname, name, detail, role, onExit, children,
 
       <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-paper/95 p-2 backdrop-blur lg:hidden">
         <ul className="grid grid-cols-5 gap-1">
-          {navItems.slice(0, 4).map((item) => {
+          {navItems.slice(0, local ? 5 : 4).map((item) => {
             const Icon = item.icon;
             const active = activePath(pathname, item.href);
             return (
               <li key={item.href}>
                 <Link
                   href={item.href}
+                  aria-label={item.label}
                   className={cn(
                     "focus-ring flex flex-col items-center gap-1 rounded-md px-1 py-2 text-[10px] font-medium",
                     active ? "bg-teal/10 text-teal" : "text-ink/70",
                   )}
                 >
                   <Icon className="h-4 w-4" />
-                  <span className="max-w-full truncate">{item.label.split(" ")[0]}</span>
+                  <span className="max-w-full truncate">{item.href === "/market-scanner" ? "Scanner" : item.label.split(" ")[0]}</span>
                 </Link>
               </li>
             );
           })}
-          <li>
+          {!local && <li>
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
@@ -329,11 +331,11 @@ export function WorkspaceFrame({ pathname, name, detail, role, onExit, children,
               <Menu className="h-4 w-4" />
               <span>More</span>
             </button>
-          </li>
+          </li>}
         </ul>
       </nav>
 
-      {mobileMenuOpen ? (
+      {!local && mobileMenuOpen ? (
         <div className="fixed inset-0 z-50 bg-black/60 p-3 lg:hidden" onClick={() => setMobileMenuOpen(false)}>
           <section
             className="ml-auto w-full max-w-sm rounded-xl border border-line bg-paper p-4 shadow-2xl"

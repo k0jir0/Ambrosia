@@ -8,6 +8,12 @@ export function dailyUrl(symbol: string) {
   return `${dailySource}${symbol}/ohlcv.csv`;
 }
 
+export async function readDailyBars(symbol: string, signal: AbortSignal) {
+  const response = await fetch(dailyUrl(symbol), { signal, credentials: "omit", redirect: "error", referrerPolicy: "no-referrer" });
+  if (!response.ok) throw new Error(`Daily feed returned HTTP ${response.status}.`);
+  return parseDailyBars(await response.text());
+}
+
 export type DailyMarket = {
   primary: OhlcPoint[];
   series: Partial<Record<string, OhlcPoint[]>>;

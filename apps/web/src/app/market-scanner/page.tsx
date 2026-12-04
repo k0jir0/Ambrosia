@@ -9,13 +9,7 @@ import { Badge, Panel, SectionTitle, cn } from "@/components/ui";
 import { RouteNotice, RouteStatusBadge, type RouteStatus } from "@/components/route-state";
 import { isFeatureEnabled } from "@/lib/route-availability";
 
-type WatchlistKey = "core" | "etfs" | "tech" | "custom";
-
-const WATCHLISTS: Record<Exclude<WatchlistKey, "custom">, { label: string; universe: string[] }> = {
-  core: { label: "Core liquid watchlist", universe: ["AAPL", "MSFT", "NVDA", "AMZN", "META", "GOOGL", "JPM", "XOM", "SPY", "QQQ"] },
-  etfs: { label: "Index and sector ETFs", universe: ["SPY", "QQQ", "IWM", "RSP", "SOXX", "XLF", "XLE", "XLV", "TLT", "USO"] },
-  tech: { label: "Large-cap technology", universe: ["AAPL", "MSFT", "NVDA", "AVGO", "AMD", "META", "GOOGL", "AMZN", "TSLA", "ORCL"] }
-};
+import { WATCHLISTS, type WatchlistKey } from "@/lib/scanner-watchlists";
 
 const DEFAULT_RESULT: ScannerResult = {
   candidates: [],

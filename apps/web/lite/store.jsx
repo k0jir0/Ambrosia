@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
-import { generateLocalReview } from "../src/lib/review-generator";
+import { generateJournalReview } from "../src/lib/journal-evidence";
 import { readJournal, revisitDate, storageKey, updateJournal } from "../../lite/journal.mjs";
 
 export function asPacket(record) {
   const { input } = record;
-  const generated = generateLocalReview(input.sourcePointer.trim() ? input : { ...input, sourcePointer: "" }, 0);
+  const generated = generateJournalReview(input, record.challenge);
   return { ...generated, id: record.id, createdAt: record.createdAt,
     thesis: input.thesis,
     confidence: record.confidence ?? 50, humanConfidence: record.confidence,
@@ -25,13 +25,17 @@ export async function withJournalWrite(write) {
   });
 }
 
+export function newestFirst(a, b) {
+  return b.createdAt.localeCompare(a.createdAt);
+}
+
 export function useReviewArchive() {
   const [reviews, setReviews] = useState([]);
   const [loading, setLoading] = useState(true);
   useEffect(() => {
     function refresh() {
       try {
-        setReviews(readJournal(localStorage).sort((a,b) => b.createdAt.localeCompare(a.createdAt)).map(asPacket));
+        setReviews(readJournal(localStorage).sort(newestFirst).map(asPacket));
       } catch (error) {
         window.dispatchEvent(new CustomEvent("journal-error", { detail: error.message }));
       }

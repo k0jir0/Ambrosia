@@ -49,6 +49,25 @@ test("packet edits invalidate prepared reports, but saving the same value does n
   assert.equal(updateJournalEntry(storage, prepared, { confidence: 100 }).checkpoint, "risk");
 });
 
+test("saved challenges round-trip in v1, reopen risk without erasing judgment and never advance a draft", () => {
+  const challenge = { strongestCritique: "Costs may consume the savings.", disconfirmingTest: "Compare the next two invoices." };
+  const complete = { ...review, confidence: 0, checkpoint: "report" };
+  let raw = encode([complete]);
+  const storage = { getItem: () => raw, setItem: (_, value) => { raw = value; } };
+  const revised = updateJournalEntry(storage, complete, { challenge });
+  assert.deepEqual(revised, { ...complete, checkpoint: "agents", challenge });
+  assert.deepEqual(decode(encode(readJournal(storage))), [revised]);
+  assert.throws(() => updateJournalEntry(storage, complete, { challenge }), /This review changed/);
+  const prepared = updateJournalEntry(storage, revised, { checkpoint: "report" });
+  assert.deepEqual(updateJournalEntry(storage, prepared, { challenge }), prepared);
+  assert.throws(() => updateJournalEntry(storage, prepared, { challenge: { ...challenge, disconfirmingTest: " " } }), /invalid journal field/);
+  assert.throws(() => encode([{ ...review, challenge: { ...challenge, strongestCritique: "x".repeat(2001) } }]), /invalid journal field/);
+  assert.throws(() => encode([{ ...review, challenge: null }]), /invalid journal field/);
+  assert.deepEqual(readJournal(storage), [prepared]);
+  raw = encode([review]);
+  assert.deepEqual(updateJournalEntry(storage, review, { challenge }), { ...review, challenge });
+});
+
 test("stale packet updates never overwrite another tab or changed input", () => {
   let raw = encode([review]);
   let writes = 0;

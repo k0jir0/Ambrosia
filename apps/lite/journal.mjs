@@ -15,11 +15,13 @@ export function journalSteps(entry, review) {
   const last = automatic.indexOf(entry.checkpoint);
   const saved = id => automatic.indexOf(id) <= last;
   return [
-    { id: "intake", label: "Intake", done: true, detail: entry.input.ticker, actionLabel: "Open review" },
+    { id: "intake", label: "Intake", done: true, detail: `${entry.input.ticker}: ${entry.input.thesis}`, actionLabel: "Open review" },
     { id: "market", label: "Source context", done: saved("market"), actionLabel: "Inspect source context",
       detail: saved("market") ? (entry.input.sourcePointer.trim() ? `Unverified pointer: ${entry.input.sourcePointer}` : "No source supplied. Evidence is missing.") : "Check the supplied pointer, without fetching market data." },
     { id: "agents", label: "Adversarial critique", done: saved("agents"), actionLabel: "Prepare challenge",
-      detail: saved("agents") ? `${review.strongestCritique} Disconfirming test: ${review.disconfirmingTest}` : "Prepare the deterministic counterargument and disconfirming test." },
+      detail: entry.challenge || saved("agents")
+        ? `${entry.challenge ? "Saved challenge" : "Local prompt"}: ${review.strongestCritique}\nDisconfirming test: ${review.disconfirmingTest}`
+        : "Prepare the local counterargument and disconfirming test." },
     { id: "risk", label: "Risk checks", done: saved("risk"), actionLabel: "Inspect validation and risk",
       detail: saved("risk") ? [review.validation.refusalReason ?? review.validation.protocol, ...review.tradeability.map(item => item.question)].join(" ") : "Surface validation limits and tradeability questions; no backtest is run." },
     { id: "confidence", label: "Confidence", done: entry.confidence !== undefined, actionLabel: "Set human confidence",
@@ -74,6 +76,10 @@ function record(item) {
     createdAt: new Date(item.createdAt).toISOString(),
     ...(item.confidence === undefined ? {} : { confidence: item.confidence }),
     ...(item.checkpoint === undefined ? {} : { checkpoint: item.checkpoint }),
+    ...(item.challenge === undefined ? {} : { challenge: {
+      strongestCritique: text(item.challenge?.strongestCritique, 2000, true),
+      disconfirmingTest: text(item.challenge?.disconfirmingTest, 2000, true),
+    } }),
     input: {
       ticker: text(input.ticker, 80, true), thesis: text(input.thesis, 4000, true),
       timeHorizon: text(input.timeHorizon, 100), intendedExpression: text(input.intendedExpression, 200),
@@ -140,14 +146,16 @@ export function requireCurrentEntry(current, expected) {
 export function updateJournalEntry(storage, expected, patch) {
   const keys = Object.keys(patch ?? {});
   const [key] = keys;
-  if (keys.length !== 1 || !["checkpoint", "confidence", "decision"].includes(key) || patch[key] == null) {
+  if (keys.length !== 1 || !["checkpoint", "challenge", "confidence", "decision"].includes(key) || patch[key] == null) {
     throw new Error("Unsupported journal update.");
   }
   const current = readJournal(storage);
   const existing = requireCurrentEntry(current, expected);
   const updated = record({ ...existing, ...patch });
   if (JSON.stringify(existing) === JSON.stringify(updated)) return existing;
-  if (key !== "checkpoint" && ["outcome", "report"].includes(existing.checkpoint)) {
+  if (key === "challenge" && ["risk", "outcome", "report"].includes(existing.checkpoint)) {
+    updated.checkpoint = "agents";
+  } else if (key !== "checkpoint" && ["outcome", "report"].includes(existing.checkpoint)) {
     updated.checkpoint = "risk";
   }
   writeJournal(storage, current.map(item => item === existing ? updated : item));

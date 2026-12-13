@@ -62,23 +62,44 @@ deployed in Lite.
 Open a packet from **Review Queue**. The five stages are **Understand** the thesis
 and source pointers, **Challenge** it with the critique and disconfirming test,
 **Check risks** and validation limits, **Decide**, then **Follow up**.
-**Back**, **Continue**, **Review decision** and **Inspect complete packet** let
-you move around and compare evidence without advancing the eight checkpoints.
+Choose a stage directly, or use **Back**, **Continue** and **Review decision**.
+Opening a checkpoint card, a workflow topic or **Inspect complete packet** shows
+evidence without advancing the eight checkpoints.
+
+At desktop widths (1280 CSS pixels and up), compare the thesis, claims and
+sources on the left with the current task and workflow feed in the center,
+and market, decision and risk context on the right. **Resume another packet**
+opens one of the four most recent other reviews. On smaller screens the task
+comes first; expand **Checkpoints** or **Workflow feed** for more detail.
 
 - **Run next checkpoint** prepares the first unfinished automatic check, then
   pauses. **Run guided demo** prepares as many as possible up to the next human
   input. Both save locally and request a Markdown download at the report step.
   Neither fetches quotes, runs agents, makes decisions or executes trades.
+- The market dock can read a matching, dated Pubmarks close from a saved
+  Market Scanner or Market Intelligence pointer. It is not a fresh quote.
+  Scanner rule scores are not confidence. Open the chart to check daily data.
+- **Edit challenge** lets you replace the suggested critique and disconfirming
+  test. **Save challenge** saves both for this packet (up to 2000 characters
+  each). A change reopens prepared risk checks, revisit and report; check your
+  saved judgment again. An earlier same-ticker packet is a comparison, not a
+  proven historical analogue. It is not included in this packet's report.
 - **Save confidence** records your assessment, including 0%. The displayed 50%
-  default is not a saved value. Choose a disposition, explain it, then explicitly
-  record it. Validation refusal blocks Pursue, not Watch, Reject or Needs more
-  data. An interim decision leaves unfinished checks open.
+  default is not a saved value. Decision desk shortcuts only select a draft.
+  Explain the disposition, then explicitly record it. Validation refusal blocks
+  Pursue, not Watch, Reject or Needs more data. An interim decision leaves
+  unfinished checks open.
 - Unsaved edits survive stage changes, **not** leaving or reloading. Runs and
   exports use saved values. Changing saved confidence or the decision invalidates
   any prepared revisit and report. Resume to prepare them again.
 - A revisit is planned for seven days after creation, not an observed return.
-  **Download current draft** does not advance progress. Markdown is for reading;
-  use **Outcomes & Memory** to export or restore the browser's JSON backup.
+  The header downloads a Markdown draft or prepared report from any stage
+  without advancing progress. Use **Outcomes & Memory** for restorable JSON.
+
+**Updating from the earlier guided version:** save outstanding drafts and
+reload older Lite tabs before editing challenges. The new fields are optional
+in v1 backups. Clients predating challenge support can discard those fields
+when rewriting the journal, even when saving another review.
 
 See the [review design and QA record](docs/ui-change.txt) for the local and
 server-enabled contracts, test evidence and outstanding release checks. For

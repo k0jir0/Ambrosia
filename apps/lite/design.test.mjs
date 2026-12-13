@@ -33,6 +33,11 @@ async function requestDownload(page, activate) {
   return { name: download.suggestedFilename(), text: await readFile(await download.path(), "utf8") };
 }
 
+async function importJournal(page, raw) {
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), button(page, "Import JSON").click()]);
+  await chooser.setFiles({name:"journal.json", mimeType:"application/json", buffer:Buffer.from(raw)});
+}
+
 async function withLite(run) {
   const browser = await chromium.launch({ channel: "chrome" });
   try {
@@ -91,10 +96,10 @@ test("guided intake, checkpoint resumption, report, backup and mobile navigation
     assert.equal(await page.locator("main").evaluate(el => getComputedStyle(el).backgroundColor),"rgb(16, 24, 32)");
     assert(await page.locator('img[src="/ambrosia-decision-path.png"]').evaluate(el => el.naturalWidth > 0));
     await page.getByRole("navigation",{name:"Account navigation"}).getByRole("link",{name:"Create workspace"}).click();
+    await page.getByLabel("Email", {exact:true}).or(page.getByText(/Email sign-in is not configured/)).waitFor();
     if (await page.getByText(/Email sign-in is not configured/).count()) {
       assert.equal(await page.locator("input[type=password]").count(), 0);
     } else {
-      await page.getByLabel("Email", {exact:true}).waitFor();
       await page.locator("form button:enabled").waitFor();
     }
     assert.equal(await page.getByRole("link",{name:"Continue without an account"}).getAttribute("href"),"/onboarding/");
@@ -170,7 +175,7 @@ test("guided intake, checkpoint resumption, report, backup and mobile navigation
     assert.equal(backup.format,"ambrosia-lite.v1");
     assert.equal(backup.reviews[0].decision.rationale,"Wait for dated source evidence.");
     assert.equal(backup.reviews[0].checkpoint,"report");
-    await page.locator('input[type=file]').setInputFiles({ name:"backup.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(backup)) });
+    await importJournal(page, JSON.stringify(backup));
     await page.getByText("Imported 0 new review(s). Existing decisions kept.").waitFor();
     await page.setViewportSize({width:390,height:844});
     assert.equal(await page.getByRole("button",{name:"More",exact:true}).count(),0);
@@ -217,6 +222,16 @@ test("guided intake, checkpoint resumption, report, backup and mobile navigation
     await page.getByText(`Pubmarks: https://pubmarks.github.io/datasets/stocks/MSFT/ohlcv.csv | ${observed} daily close:`,{exact:false}).waitFor();
     await page.getByRole("button",{name:"Create review"}).click();
     await page.getByRole("heading",{name:"MSFT adversarial review"}).waitFor();
+    const dock = page.locator("section.panel").filter({has:page.getByRole("heading",{name:"MSFT market dock"})});
+    await expect(dock).toContainText(`Pubmarks via Market Scanner | ${observed}`);
+    await expect(dock).toContainText("momentum up");
+    await expect(dock).toContainText("2,000,000");
+    const scannerDraft = await requestDownload(page, () => button(page, "Download current draft").click());
+    assert.match(scannerDraft.text, /Market data source: Pubmarks via Market Scanner/);
+    assert.match(scannerDraft.text, /Not a live quote; not refreshed or independently verified/);
+    assert.match(scannerDraft.text, /Strongest critique: MSFT's momentum up reading and RSI/);
+    assert.match(scannerDraft.text, /Disconfirming test: .*close above the recorded USD/);
+    assert.doesNotMatch(scannerDraft.text, /Validation: legacy|\/100\.\.|Market data source: none/);
     await page.setViewportSize({width:1440,height:900});
     await page.getByRole("button",{name:/Commands/}).click();
     const search = page.getByPlaceholder("Search actions or type ticker (AAPL)");
@@ -270,7 +285,7 @@ test("evidence, browser history, interim refusal and draft export preserve the s
     await page.setViewportSize({width:390,height:844});
     await seed(page, [record], "&step=invalid");
     await checkStage(page, 1, "Understand");
-    const task = page.locator("article > section.panel");
+    const task = page.locator("#journal-task");
     await page.getByText(/Unknown review step/).waitFor();
     assert.equal(await page.getByRole("main").count(), 1);
     assert.equal(await page.locator("article em").count(), 0);
@@ -376,7 +391,7 @@ test("keyboard-only preparation, both manual gates, zero confidence and a reason
     await page.setViewportSize({width:390,height:844});
     await seed(page);
     await checkStage(page, 1, "Understand");
-    const task = page.locator("article > section.panel");
+    const task = page.locator("#journal-task");
     const thesis = task.getByRole("heading",{name:"Original thesis"});
     assert(await thesis.evaluate(el => el.getBoundingClientRect().bottom + scrollY < document.querySelector("nav.fixed").getBoundingClientRect().top));
     assert.match(await task.innerText(), /Pointer: Undated synthetic note/);
@@ -590,16 +605,15 @@ test("missing and damaged journals recover explicitly; v1 backup restores human 
     assert.equal(await page.evaluate(key => localStorage.getItem(key), journalKey), "broken");
     await page.evaluate(key => localStorage.removeItem(key), journalKey);
     await page.getByRole("link",{name:"Import JSON backup"}).click();
-    const upload = raw => page.locator("input[type=file]").setInputFiles({name:"journal.json",mimeType:"application/json",buffer:Buffer.from(raw)});
-    await upload('{"format":"not-a-backup"}');
+    await importJournal(page, '{"format":"not-a-backup"}');
     await page.getByRole("alert").filter({hasText:"Expected an Ambrosia Lite v1 journal"}).waitFor();
-    await upload(" ".repeat(maxBytes + 1));
+    await importJournal(page, " ".repeat(maxBytes + 1));
     await page.getByRole("alert").filter({hasText:"2 MiB limit"}).waitFor();
     assert.equal(await page.evaluate(key => localStorage.getItem(key), journalKey), null);
     const restored = {...sample, checkpoint:"outcome", confidence:0, decision:{state:"watch",rationale:"Check it again in a week."}};
-    await upload(encode([restored]));
+    await importJournal(page, encode([restored]));
     await page.getByText(/Imported 1 new review/).waitFor();
-    await upload(encode([sample]));
+    await importJournal(page, encode([sample]));
     await page.getByText(/Imported 0 new review/).waitFor();
     assert.deepEqual(await saved(page), [restored]);
     await page.getByRole("cell",{name:"0% (human)"}).waitFor();
@@ -694,4 +708,164 @@ test("packet exits keep the correct ticker and return to the same unmodified jou
     await checkStage(page, 1, "Understand");
     assert.equal(new URL(page.url()).searchParams.get("id"), sample.id);
     assert.deepEqual(await saved(page), [sample]);
+  }));
+
+test("wide workbench compares evidence, switches packets in one click and navigates without executing", () =>
+  withLite(async ({ page, marketRequests }) => {
+    const other = { ...sample, id:"a1b60625-5548-414b-badd-b2559b3530d7", input:{...sample.input,
+      ticker:"MARA", thesis:"The shares may catch up relative to their benchmark.", intendedExpression:"A basket versus a tracker"} };
+    const earlier = { ...sample, id:"1b12f7ad-af26-4db3-81b5-9ebae83f60c5", createdAt:"2025-01-01T12:00:00.000Z",
+      input:{ ...sample.input, thesis:"An earlier synthetic assumption about unit pricing." } };
+    const records = [sample, other, earlier];
+    await seed(page, records);
+    const stages = page.getByRole("list", {name:"Review progress"});
+    const checks = page.getByRole("list", {name:"Checkpoint evidence"});
+    const task = page.locator("#journal-task");
+    const left = page.getByRole("heading", {name:"Thesis and sources", exact:true});
+    const right = page.getByRole("heading", {name:"MSFT market dock"});
+    for (const width of [1280, 1440, 1566]) {
+      await page.setViewportSize({width, height:900});
+      await checkStage(page, 1, "Understand");
+      const [a, b, c] = await Promise.all([left, task, right].map(item => item.boundingBox()));
+      assert(a.x + a.width < b.x && b.x + b.width < c.x, `Evidence columns at ${width}`);
+      assert(Math.max(a.y, b.y, c.y) - Math.min(a.y, b.y, c.y) < 48);
+      assert.equal(await checks.getByRole("button").count(), 8);
+      assert((await button(page, "Download current draft").boundingBox()).y < 900);
+      assert((await button(page, "Run next checkpoint").boundingBox()).y < 900);
+    }
+    assert.equal(await page.locator("#journal-feed details:visible").count(), 7);
+    await checks.getByRole("button", {name:/Confidence.*Human input needed/}).click();
+    await expect(page.locator("#journal-checkpoint-evidence")).toContainText("Not recorded");
+    await button(page, "View related step").click();
+    await checkStage(page, 4, "Decide");
+    for (const [index, label] of ["Understand", "Challenge", "Check risks", "Decide", "Follow up"].entries()) {
+      await stages.getByRole("button", {name:new RegExp(label)}).click();
+      await checkStage(page, index + 1, label);
+      await page.locator("#journal-stage-heading:focus").waitFor();
+    }
+    await stages.getByRole("button", {name:/Challenge/}).click();
+    await task.getByText("Historical analogue details").click();
+    await expect(task).toContainText(earlier.input.thesis);
+    const first = await requestDownload(page, () => button(page, "Download current draft").click());
+    assert.doesNotMatch(first.text, /earlier synthetic assumption/);
+    assert.deepEqual(await saved(page), records);
+    await page.getByRole("link", {name:/MARA adversarial review/}).click();
+    await page.getByRole("heading", {name:"MARA adversarial review"}).waitFor();
+    assert.equal(new URL(page.url()).searchParams.get("id"), other.id);
+    await expect(page.getByRole("article")).toContainText("No daily coverage for MARA");
+    await expect(task).toContainText("hedge and transaction costs");
+    const second = await requestDownload(page, () => button(page, "Download current draft").click());
+    for (const line of ["Strongest critique", "Disconfirming test"]) {
+      const evidence = new RegExp(`${line}: .+`);
+      assert.notEqual(first.text.match(evidence)[0], second.text.match(evidence)[0]);
+    }
+    await button(page, "Watch").click();
+    await page.locator("#journal-confidence:focus").waitFor();
+    assert(await page.getByRole("radio",{name:"Watch"}).isChecked());
+    assert.deepEqual(await saved(page), records);
+    for (const viewport of [{width:1024,height:768},{width:390,height:844},{width:320,height:256}]) {
+      await page.setViewportSize(viewport);
+      await checkStage(page, 4, "Decide");
+      assert(await left.isHidden());
+      if (viewport.width < 640) await button(page, "Step 4 of 5: Decide").click();
+      await stages.getByRole("button",{name:/Check risks/}).click();
+      await checkStage(page, 3, "Check risks");
+      await button(page, "Continue to decision").click();
+      assert(await page.getByRole("radio",{name:"Watch"}).isChecked());
+    }
+    await button(page,"Checkpoints: 1 of 8 complete").click();
+    assert.equal(await checks.getByRole("button").count(),8);
+    assert.deepEqual(marketRequests, []);
+  }));
+
+test("packet challenges survive navigation, save failures, v1 restore and a competing edit", () =>
+  withLite(async ({ context, page }) => {
+    const record = { ...sample, checkpoint:"report", confidence:0, decision:{state:"watch",rationale:"Wait for further evidence."} };
+    const other = { ...sample, id:"a1b60625-5548-414b-badd-b2559b3530d7", input:{...sample.input,ticker:"AAPL"} };
+    await seed(page, [record, other], "&step=challenge");
+    const critique = page.getByRole("textbox", {name:"Strongest critique"});
+    const testField = page.getByRole("textbox", {name:"Disconfirming test"});
+    const challenge = { strongestCritique:"A delivery surcharge could offset savings.", disconfirmingTest:"Compare <net> costs in the next two invoices." };
+    await button(page, "Edit challenge").click();
+    await critique.fill(challenge.strongestCritique);
+    await testField.fill(" ");
+    await button(page, "Save challenge").click();
+    await page.getByRole("alert").filter({hasText:"non-empty"}).waitFor();
+    await testField.fill(challenge.disconfirmingTest);
+    await button(page, "Review decision").click();
+    await expect(page.locator("#journal-task")).toContainText("Save or discard the pending challenge");
+    const before = await requestDownload(page, () => button(page,"Download local report").click());
+    assert.doesNotMatch(before.text,/delivery surcharge/);
+    const warning = page.waitForEvent("dialog").then(async dialog => { await dialog.dismiss(); return dialog.type(); });
+    await page.getByRole("link",{name:/AAPL adversarial review/}).click({noWaitAfter:true});
+    assert.equal(await warning, "beforeunload");
+    await button(page,"Resume challenge edit").click();
+    assert.equal(await testField.inputValue(), challenge.disconfirmingTest);
+    await failNextWrite(page);
+    await button(page, "Save challenge").click();
+    await page.getByRole("alert").filter({hasText:"Journal quota exceeded"}).waitFor();
+    assert.equal(await critique.inputValue(), challenge.strongestCritique);
+    assert.deepEqual(await saved(page), [record, other]);
+    await button(page, "Save challenge").click();
+    await page.getByText(/Recheck risk and prepare follow-up again/).waitFor();
+    assert.deepEqual(await saved(page), [{...record,checkpoint:"agents",challenge}, other]);
+    const checks = page.getByRole("list", {name:"Checkpoint evidence"});
+    await checks.getByRole("button", {name:/Adversarial critique.*Prepared/}).click();
+    await expect(page.locator("#journal-checkpoint-evidence")).toContainText(challenge.disconfirmingTest);
+    await checks.getByRole("button", {name:/Risk checks.*Next/}).waitFor();
+    await checks.getByRole("button", {name:/Confidence.*Recorded/}).waitFor();
+    const draft = await requestDownload(page, () => button(page, "Download current draft").click());
+    assert.match(draft.text,/Outstanding checkpoints: Risk checks, Revisit plan, Report/);
+    await page.reload();
+    await expect(page.locator("#journal-task")).toContainText(challenge.strongestCritique);
+    await page.getByText("Inspect complete packet", {exact:true}).click();
+    await expect(page.locator("article > details")).toContainText(challenge.disconfirmingTest);
+    const report = await requestDownload(page, () => button(page,"Run guided demo").click());
+    assert.match(report.text, /Saved challenge from this packet/);
+    assert.match(report.text, /Strongest critique: A delivery surcharge/);
+    assert.match(report.text, /Disconfirming test: Compare &lt;net&gt; costs/);
+    assert.match(report.text, /Human confidence: 0%/);
+    assert.doesNotMatch(report.text, /Draft only/);
+    await page.getByRole("link",{name:"Back up or restore JSON"}).click();
+    const backup = await requestDownload(page, () => button(page, "Export JSON").click());
+    assert.deepEqual(JSON.parse(backup.text).reviews, [{...record,challenge}, other]);
+    await page.evaluate(key => localStorage.removeItem(key),journalKey);
+    await importJournal(page, backup.text);
+    await page.getByText(/Imported 2 new review/).waitFor();
+    const peer = await context.newPage();
+    for (const tab of [page, peer]) {
+      await openPacket(tab, sample.id, "&step=challenge");
+      await button(tab, "Edit challenge").click();
+    }
+    assert.equal(await testField.inputValue(), challenge.disconfirmingTest);
+    await critique.fill("My pending change.");
+    await peer.getByRole("textbox",{name:"Strongest critique"}).fill("A different saved challenge.");
+    await button(peer,"Save challenge").click();
+    await peer.getByText(/Challenge saved in this browser/).waitFor();
+    await button(page,"Save challenge").click();
+    await page.getByRole("alert").filter({hasText:/review changed.*No changes were saved/}).waitFor();
+    assert.equal(await critique.inputValue(), "My pending change.");
+    assert.equal((await saved(page))[0].challenge.strongestCritique, "A different saved challenge.");
+  }));
+
+test("the market dock distinguishes recorded closes from mismatched or unusable pointers without fetching", () =>
+  withLite(async ({ page, marketRequests }) => {
+    const url = "https://pubmarks.github.io/datasets/stocks/MSFT/ohlcv.csv";
+    const pointer = `Pubmarks: ${url} | 2025-03-01 daily close: USD 102, volume 1000; momentum_down, RSI 40, rule score 55/100.`;
+    const intake = sourcePointer => seed(page, [{...sample, input:{...sample.input, sourcePointer}}]);
+    const dock = page.locator("section.panel").filter({has:page.getByRole("heading",{name:"MSFT market dock"})});
+    await intake(`${pointer}; Another local note.`);
+    await expect(dock).toContainText("2025-03-01 (stale)");
+    await expect(dock).toContainText("55/100");
+    await expect(page.locator("#journal-task")).toContainText("close below the recorded USD 102");
+    await intake(`market-intelligence:MSFT | instrumentIdentity:unavailable | Daily close: USD 102 on 2025-03-01; ${url} | technicals:unavailable`);
+    await expect(dock).toContainText("Pubmarks via Market Intelligence");
+    await expect(dock).not.toContainText("RSI");
+    assert.equal(await page.getByRole("link",{name:"Open deep charting"}).getAttribute("href"),"/markets/AAPL/?ticker=MSFT");
+    for (const mismatch of [pointer.replace("MSFT","NVDA"), pointer.replace("03-01","02-30"), pointer.replace("RSI 40","RSI 110")]) {
+      await intake(mismatch);
+      await expect(dock).toContainText("No matching dated close");
+      await expect(dock).not.toContainText("USD 102");
+    }
+    assert.deepEqual(marketRequests, []);
   }));

@@ -4,12 +4,12 @@ import { Panel, SectionTitle } from "../src/components/ui";
 import { Workbench } from "../src/components/workbench";
 import { HistoryPage } from "../src/components/history-page";
 import { decode, encode, journalSteps, maxBytes, merge, planJournalRun, readJournal, requireCurrentEntry, updateJournal, updateJournalEntry } from "../../lite/journal.mjs";
-import { asPacket, useReviewArchive, withJournalWrite } from "./store";
+import { asPacket, newestFirst, useReviewArchive, withJournalWrite } from "./store";
 
 const button = "focus-ring inline-flex min-h-11 items-center rounded-md border border-line px-3 py-2 text-sm font-semibold text-ink";
 
 export function JournalHistory() {
-  const { reviews } = useReviewArchive();
+  const { reviews, loading } = useReviewArchive();
   const [message, setMessage] = useState("");
   const [failed, setFailed] = useState(false);
   const fileInput = useRef(null);
@@ -46,21 +46,25 @@ export function JournalHistory() {
     <Panel className="p-5"><SectionTitle eyebrow="On-device journal" title="Back up your journal" />
       <p className="my-4 text-sm text-ink/70">Clearing browser data removes these reviews. Export a copy to keep or move them.</p>
       <div id="journal-backup" className="lite-toolbar"><button className={button} disabled={!reviews.length} onClick={download}>Export JSON</button>
-      <button className={button} onClick={() => fileInput.current.click()}>Import JSON</button><input ref={fileInput} hidden type="file" accept=".json,application/json" onChange={restore} /></div>
+      <button className={`${button} disabled:opacity-50`} disabled={loading} onClick={() => fileInput.current.click()}>Import JSON</button><input ref={fileInput} hidden type="file" accept=".json,application/json" onChange={restore} /></div>
       <p className="mt-3 text-sm" role={failed ? "alert" : "status"}>{message}</p></Panel>
     <Link href="/history/example/" className="text-sm text-teal">Inspect the full decision archive design (read-only)</Link>
   </HistoryPage>;
 }
 
-function loadPacket(id) {
+function loadPacket(id, expected) {
   if (!id) throw new Error("No packet was selected. Open a saved review from Review Queue.");
-  const entry = readJournal(localStorage).find(r => r.id === id);
-  if (!entry) throw new Error("This packet is not in this browser. Import its backup from Outcomes & Memory.");
-  return entry;
+  const reviews = readJournal(localStorage);
+  const record = expected ? requireCurrentEntry(reviews, expected) : reviews.find(r => r.id === id);
+  if (!record) throw new Error("This packet is not in this browser. Import its backup from Outcomes & Memory.");
+  const others = reviews.filter(item => item.id !== id).sort(newestFirst);
+  const previous = others.find(item => item.input.ticker.trim().toUpperCase() === record.input.ticker.trim().toUpperCase() && item.createdAt < record.createdAt);
+  return { record, recent: others.slice(0, 4).map(asPacket), previous: previous && asPacket(previous) };
 }
 
 export function LocalPacket({ id }) {
-  const [record, setRecord] = useState(null);
+  const [packet, setPacket] = useState(null);
+  const record = packet?.record;
   const [message, setMessage] = useState("");
   const [errorKind, setErrorKind] = useState(null);
   const [revision, setRevision] = useState(0);
@@ -68,14 +72,14 @@ export function LocalPacket({ id }) {
   const writing = useRef(false);
 
   useEffect(() => {
-    try { setRecord(loadPacket(id)); }
+    try { setPacket(loadPacket(id)); }
     catch (error) { setMessage(error.message); setErrorKind("journal"); }
   }, [id]);
 
   const checkCurrent = useCallback(() => {
-    try { requireCurrentEntry(readJournal(localStorage), record); return true; }
+    try { setPacket(loadPacket(id, record)); return true; }
     catch (error) { setMessage(error.message); setErrorKind("journal"); return false; }
-  }, [record]);
+  }, [id, record]);
 
   useEffect(() => {
     if (!record) return;
@@ -98,10 +102,12 @@ export function LocalPacket({ id }) {
         }
         return updateJournalEntry(localStorage, record, patch);
       });
-      setRecord(next); window.dispatchEvent(new Event("journal-update"));
+      setPacket(current => ({ ...current, record: next })); window.dispatchEvent(new Event("journal-update"));
       setErrorKind(null);
-      const invalidated = next.checkpoint === "risk" && ["outcome", "report"].includes(record.checkpoint);
-      setMessage(feedback + (invalidated ? " Prepare the revisit plan and report again for this change." : ""));
+      const reopened = next.checkpoint !== record.checkpoint && !patch.checkpoint;
+      setMessage(feedback + (reopened ? patch.challenge
+        ? " Recheck risk and prepare follow-up again. Saved human judgments were kept."
+        : " Prepare the revisit plan and report again for this change." : ""));
       return true;
     } catch (error) {
       setMessage(`${error.message} No changes were saved. Your unsaved input is still here.`);
@@ -114,7 +120,7 @@ export function LocalPacket({ id }) {
   }
   function reload() {
     try {
-      setRecord(loadPacket(id)); setRevision(value => value + 1);
+      setPacket(loadPacket(id)); setRevision(value => value + 1);
       setErrorKind(null); setMessage("Saved packet reloaded.");
       return true;
     } catch (error) { setErrorKind("journal"); setMessage(error.message); return false; }
@@ -160,8 +166,10 @@ export function LocalPacket({ id }) {
   }
   return <Workbench key={`${record.id}:${revision}`} journal={{
     review, steps, message, errorKind, saving, pursueBlock, onRun: run, onExport: download, onReload: reload,
+    recent: packet.recent, previous: packet.previous,
     rationale: record.decision?.rationale ?? "",
     hasConfidence: record.confidence !== undefined,
+    onChallengeChange: challenge => save({ challenge }, "Challenge saved in this browser."),
     onConfidenceChange: confidence => save({ confidence }, "Confidence saved in this browser."),
     onDecision: async (state, rationale) => {
       if (state === "pursue" && pursueBlock) {

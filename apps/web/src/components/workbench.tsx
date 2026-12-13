@@ -62,6 +62,7 @@ import {
   type ReviewAlphaLink
 } from "@/lib/review-store";
 import { sampleReviews } from "@/lib/sample-data";
+import { observationLabel } from "@/lib/journal-evidence";
 import { isFeatureEnabled } from "@/lib/route-availability";
 import type {
   AuditEvent,
@@ -225,10 +226,7 @@ function verifiedReport(report: ReportArtifact | null, packet: DecisionPacket | 
 export function Workbench({ initialReviewId, journal }: { initialReviewId?: string; journal?: JournalWorkbench } = {}) {
   if (journal) {
     return <JournalReview journal={journal}
-      downloadReport={draft => downloadReportArtifact(buildLocalReportArtifact(journal.review, null, {
-        rationale: journal.rationale, hasConfidence: journal.hasConfidence,
-        pending: draft ? journal.steps.filter(step => !step.done) : []
-      }))} />;
+      downloadReport={draft => downloadMarkdown(journal.review.ticker, renderJournalMarkdown(journal, draft))} />;
   }
   return <AccountWorkbench key={initialReviewId} initialReviewId={initialReviewId} />;
 }
@@ -1426,7 +1424,7 @@ function AccountWorkbench({ initialReviewId }: { initialReviewId?: string }) {
         : await createRunbookReportArtifact();
       const completedAt = new Date().toISOString();
       if (report) {
-        downloadReportArtifact(report);
+        downloadMarkdown(report.ticker, renderReportMarkdown(report));
         const message = result === "ok" ? "Verified API report download requested."
           : report.schemaVersion === "continuity-report.v1" ? "Report exported from local fallback; API report endpoint was unavailable. This is unverified."
           : `Download requested. ${report.dataMode} report (${report.reportValidationStatus}); this is not a verified checkpoint.`;
@@ -2980,11 +2978,50 @@ function compactNumber(value: number) {
   return new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(value);
 }
 
-function buildLocalReportArtifact(
-  review: TradeReview,
-  packet: DecisionPacket | null,
-  journal?: { rationale: string; hasConfidence: boolean; pending: JournalWorkbench["steps"] }
-): ReportArtifact {
+function renderJournalMarkdown(journal: JournalWorkbench, draft: boolean) {
+  const { review, rationale, hasConfidence, steps } = journal;
+  const { observation, validation, decisionState } = review;
+  const scan = observation?.scan;
+  // A run downloads only after saving Report, before React receives the new steps.
+  const pending = draft ? steps.filter(step => !step.done) : [];
+  const markdown = [
+    `# ${draft ? "Draft - " : ""}Investment Decision Report: ${review.ticker}`,
+    `Packet ID: pkt-${review.id}\n\nCreated: ${review.createdAt}\n\nGenerated: ${new Date().toISOString()}`,
+    "Provenance: Ambrosia Lite browser journal. Saved inputs and local prompts, not verified research, a trade or a restorable backup.",
+    ...(draft ? [`Draft only. Outstanding checkpoints: ${pending.map(step => step.label).join(", ")}.`] : []),
+    "## 1. Thesis and sources",
+    `Thesis: ${review.thesis}`,
+    `Asset: ${review.assetClass}\n\nIntended expression: ${review.intendedExpression}\n\nTime horizon: ${review.timeHorizon}`,
+    ...(observation ? [
+      `Market data source: ${observationLabel(observation)}. Recorded daily close: USD ${observation.close}. Not a live quote; not refreshed or independently verified.`,
+      ...(scan ? [`Signal: ${scan.signal}; volume ${scan.volume}; RSI ${scan.rsi}; rule score ${scan.score}/100 (not human confidence).`] : []),
+    ] : ["No matching dated market observation recognized. Market freshness unknown."]),
+    `Source pointers (unverified):\n${review.sources.map(source => `- ${source.title}`).join("\n")}`,
+    `Claim map (local prompts, not verified findings):\n${review.claims.map(claim => `- ${claim.kind}: ${claim.text}`).join("\n")}`,
+    "## 2. Challenge",
+    review.challengeSaved ? "Saved challenge from this packet." : "Suggested local prompts. No live agents were run.",
+    `Strongest critique: ${review.strongestCritique}`,
+    `Disconfirming test: ${review.disconfirmingTest}`,
+    "No independent historical analogue was retrieved.",
+    "## 3. Validation and risk",
+    `Validation: ${validation.status}. ${validation.refusalReason ? `${validation.refusalReason} Pursue is blocked. ` : ""}${validation.protocol} No backtest was run.`,
+    `Null hypothesis: ${validation.nullHypothesis}`,
+    `Required data and assumptions:\n${validation.dataRequirements.map(item => `- ${item}`).join("\n")}`,
+    `Tradeability questions (not evaluated risk scores):\n${review.tradeability.map(item => `- ${item.topic} (${item.severity} priority): ${item.question}`).join("\n")}`,
+    "## 4. Human decision",
+    `Human decision state: ${decisionState ? decisionLabels[decisionState] : "pending"}`,
+    `Human confidence: ${hasConfidence ? `${review.confidence}%` : "not recorded"}. No model-derived score.`,
+    `Human rationale: ${rationale || "Not recorded"}`,
+    "## 5. Follow-up",
+    `${pending.some(step => step.id === "outcome") ? "Proposed" : "Planned"} revisit: ${review.followUpDate}. No realized outcome recorded.`,
+    "## Generated prompt metadata (not a verified audit trail)",
+    review.audit.map(event => `- ${event.eventType}: ${event.detail}`).join("\n"),
+  ].join("\n\n");
+  // Journal inputs are literal notes, not embedded HTML or Markdown links.
+  return markdown.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll("[", "\\[");
+}
+
+function buildLocalReportArtifact(review: TradeReview, packet: DecisionPacket | null): ReportArtifact {
   const agentSummaries = packet?.agentOutputs
     ? Object.values(packet.agentOutputs).flatMap((agent) =>
         agent
@@ -2992,19 +3029,18 @@ function buildLocalReportArtifact(
           : []
       )
     : [];
-  const auditTrail = review.audit.slice(-8).map((event) => `- ${event.eventType}: ${event.detail}${journal ? " (generated prompt metadata, not proof of an external operation)" : ""}`);
+  const auditTrail = review.audit.slice(-8).map((event) => `- ${event.eventType}: ${event.detail}`);
   const riskSummary = packet?.riskMonitor
     ? `Risk monitor status: ${packet.riskMonitor.status}. Concentration risk: ${packet.riskMonitor.concentrationRisk}. Max drawdown threshold: ${Math.round(packet.riskMonitor.maxDrawdownThreshold * 100)}%.`
     : `Risk monitor not yet evaluated. Tradeability checks: ${review.tradeability.map((item) => `${item.topic}: ${item.question}`).join(" | ")}`;
   const confidenceSummary = packet?.confidenceBreakdown
     ? `Overall confidence: ${packet.confidenceBreakdown.overallConfidence}%. Evidence ${packet.confidenceBreakdown.evidenceScore} / technical ${packet.confidenceBreakdown.technicalScore} / sentiment ${packet.confidenceBreakdown.sentimentScore}. Blockers: ${packet.confidenceBreakdown.blockers.join("; ") || "none"}.`
-    : journal ? `Human confidence: ${journal.hasConfidence ? `${review.confidence}%` : "not recorded"}. No model-derived score.` :
-      `Current review confidence: ${review.confidence}%. Confidence breakdown has not been derived yet.`;
+    : `Current review confidence: ${review.confidence}%. Confidence breakdown has not been derived yet.`;
 
   return {
     packetId: packet?.id ?? `pkt-${review.id}`,
     ticker: review.ticker,
-    title: `${journal?.pending.length ? "Draft - " : ""}Investment Decision Report: ${review.ticker}`,
+    title: `Investment Decision Report: ${review.ticker}`,
     createdAt: new Date().toISOString(),
     sections: [
       {
@@ -3014,21 +3050,12 @@ function buildLocalReportArtifact(
           `Thesis: ${review.thesis}`,
           `Intended expression: ${review.intendedExpression}`,
           `Time horizon: ${review.timeHorizon}`,
-          `Human decision state: ${review.decisionState ? decisionLabels[review.decisionState] : "pending"}`,
-          ...(journal ? [
-            `Human rationale: ${journal.rationale || "Not recorded"}`,
-            `Source pointers (unverified): ${review.sources.map(source => source.title).join("; ")}. Freshness unknown.`,
-            `Claim map (local prompts, not verified findings):\n${review.claims.map(claim => `- ${claim.kind}: ${claim.text}${claim.evidence ? ` Pointer: ${claim.evidence}` : ""}`).join("\n")}`,
-            `${journal.pending.some(step => step.id === "outcome") ? "Proposed" : "Planned"} revisit: ${review.followUpDate}. No realized outcome recorded.`,
-            ...(journal.pending.length ? [`Draft only. Outstanding checkpoints: ${journal.pending.map(step => step.label).join(", ")}.`] : [])
-          ] : [])
+          `Human decision state: ${review.decisionState ? decisionLabels[review.decisionState] : "pending"}`
         ].join("\n\n")
       },
       {
-        title: journal ? "Ambrosia Lite - Unverified Local Report" : "Unverified Local Continuity Report",
-        content: journal
-          ? "This browser-local report contains saved input and deterministic prompts, not live research, an order or a restorable JSON backup."
-          : "Explicit development continuity mode produced this browser-only artifact. It is not a governed ticker-intelligence report and its agent prose has not passed server claim-level verification.",
+        title: "Unverified Local Continuity Report",
+        content: "Explicit development continuity mode produced this browser-only artifact. It is not a governed ticker-intelligence report and its agent prose has not passed server claim-level verification.",
         evidenceMode: "unavailable", verificationStatus: "unverified"
       },
       {
@@ -3036,40 +3063,35 @@ function buildLocalReportArtifact(
         content: [
           confidenceSummary,
           riskSummary,
-          ...(journal ? [`Validation: ${review.validation.status}. ${review.validation.refusalReason ?? ""} ${review.validation.protocol} No backtest was run.`,
-            `Null hypothesis: ${review.validation.nullHypothesis}`,
-            `Required data and assumptions: ${review.validation.dataRequirements.join("; ")}`] : []),
           `Strongest critique: ${review.strongestCritique}`,
           `Disconfirming test: ${review.disconfirmingTest}`
         ].join("\n\n")
       },
       {
-        title: journal ? "Evidence limitations" : "Swarm Intelligence and Agentic Swarm",
-        content: journal ? "No live agents or independent historical analogues were retrieved. Verify source pointers and risks externally."
-          : agentSummaries.length > 0 ? agentSummaries.join("\n") : "Agent swarm outputs have not been run for this browser session. The report preserves this as missing evidence rather than inventing specialist conclusions."
+        title: "Swarm Intelligence and Agentic Swarm",
+        content: agentSummaries.length > 0 ? agentSummaries.join("\n") : "Agent swarm outputs have not been run for this browser session. The report preserves this as missing evidence rather than inventing specialist conclusions."
       },
       {
-        title: journal ? "Generated Prompt Metadata (Not a Verified Audit Trail)" : "Audit Trail",
+        title: "Audit Trail",
         content: auditTrail.length > 0 ? auditTrail.join("\n") : "No audit events attached to this review yet."
       }
     ],
     dataMode: "demo",
-    provenanceLabel: journal ? "Ambrosia Lite browser journal; unverified local prompts and human input." : "Client-side development continuity artifact generated without governed server report evidence.",
+    provenanceLabel: "Client-side development continuity artifact generated without governed server report evidence.",
     marketDataSource: packet?.marketSnapshot?.dataSource ?? null,
     marketDataFreshnessSeconds: null,
-    schemaVersion: journal ? "lite-report.v1" : "continuity-report.v1",
+    schemaVersion: "continuity-report.v1",
     verifiedClaimCoverage: 0, unresolvedMaterialClaimCount: 0, reportValidationStatus: "legacy"
   };
 }
 
-function downloadReportArtifact(report: ReportArtifact) {
+function downloadMarkdown(ticker: string, markdown: string) {
   if (typeof window === "undefined") return;
-  const markdown = renderReportMarkdown(report);
   const blob = new Blob([markdown], { type: "text/markdown;charset=utf-8" });
   const url = window.URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = `${safeFilename(report.ticker)}-investment-decision-report.md`;
+  link.download = `${safeFilename(ticker)}-investment-decision-report.md`;
   try {
     document.body.appendChild(link);
     link.click();
@@ -3097,11 +3119,7 @@ function renderReportMarkdown(report: ReportArtifact) {
   ];
 
   const sections = report.sections.flatMap((section) => [`## ${section.title}`, "", section.content, ""]);
-  const markdown = [...metadata, ...sections].join("\n");
-  // Journal inputs are literal notes, not embedded HTML or Markdown links.
-  return report.schemaVersion === "lite-report.v1"
-    ? markdown.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll("[", "\\[")
-    : markdown;
+  return [...metadata, ...sections].join("\n");
 }
 
 function safeFilename(value: string) {

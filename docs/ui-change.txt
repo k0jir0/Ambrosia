@@ -33,8 +33,10 @@ intake, Review Queue, Decision Packets, Outcomes & Memory, and report downloads.
 Full-stack and read-only preview variants require explicit capability treatment;
 they must not accidentally acquire Lite-only behavior.
 
-The Lite redesign is implemented on the ui-change branch. Section 13
-records what was built and tested. Retain the original observations, fault
+The Lite redesign is implemented on the ui-change branch. Section 13 records
+the first guided release; section 14 updates the desktop design and the
+evidence contract after a direct comparison with /review/example/.
+Retain the original observations, fault
 descriptions and source references below as baseline evidence, not descriptions
 of the new build. Deployment is not acceptance or release sign-off.
 The page-wide functionality goal is governed by the QA/QC release contract in
@@ -516,7 +518,7 @@ or completion of the future outcome-learning loop.
 
 6. PAGE COMPOSITION AND RELATED STATES
 
-Suggested desktop composition:
+First guided desktop composition (superseded on wide screens by section 14):
 
   Back to Review Queue
   [Instrument] adversarial review       [Saved locally / Unsaved changes]
@@ -562,7 +564,8 @@ Move or suppress:
     mode, freshness, refusal, and blocker information in primary context.
   - Keep both run controls discoverable near the active task, as specified in
     section 5.6. Reduce competing decoration, not their execution functionality.
-  - "Resume another packet": Review Queue navigation, with draft protection.
+  - "Resume another packet": originally moved to Review Queue; restored as
+    direct packet links with draft protection in section 14.
   - Signal writeback and realized-outcome entry: absent from the Lite workflow;
     these remain full-stack capabilities, not future steps the user can unlock.
 
@@ -1479,3 +1482,131 @@ retest and reviewer disposition. Do not collect personal investment data.
 Provisional UI acceptance: 36/39 (92.3%) passed. Three human cases remain open.
 Full-page qualification and reviewer approval are pending. Service claims
 still require separate live integration evidence.
+
+14. WORKBENCH PARITY - 2026-12-13
+
+14.1 Why the desktop layout changed
+
+The guided version made the next action easier to find but separated the
+evidence needed to judge it. The reference is the read-only rendering at
+https://ambrosia-lite.onrender.com/review/example/ (apps\web\lite\preview.jsx,
+apps\web\src\components\workbench.tsx and the first review in
+apps\web\src\lib\sample-data.ts). The reference has a curated thesis, not the
+output of a live service. All 28 form controls were disabled. Its market
+links and native evidence disclosures were usable. Repeating those disabled
+buttons or copying sample conclusions into saved packets is not parity.
+
+At 1280 CSS px and wider, keep the five-stage task in the center of the
+reference's three-column grid. The left compares thesis, instrument, claims
+and pointers and opens up to four other recent packets in one activation.
+The right keeps the market dock, decision desk, validation limits, risk
+questions and revisit in view. A disposition shortcut starts an unsaved
+selection in Decide. It cannot change confidence, bypass a refusal or submit
+a decision. The header exports saved Markdown from any stage. Six metrics
+describe the packet, not account-wide integration or fabricated scores.
+
+The upper row of eight cards describes execution: select one to inspect its
+evidence. The five stage buttons describe navigation: select one to move the
+view. Neither action writes progress. The two run controls still follow 5.6.
+The workflow feed groups seven topics for inspection, not a third progress
+model. Below 1280 px the task is single-column with collapsible checkpoint
+and feed detail. On phones the stage list is also collapsible. No fixed
+decision bar covers inputs. The original expert preview remains read-only.
+
+14.2 Evidence, edits and continuity
+
+apps\web\src\lib\journal-evidence.ts derives local prompts from the saved
+thesis, instrument, expression, horizon and evidence gaps. Scanner direction,
+relative-value comparisons, borrowing and conditional assumptions inform
+different objections and tests. These are hypotheses to edit, not analyst
+findings. The account fallback generator and the Pursue policy are unchanged.
+An earlier same-ticker record is offered for comparison when one exists;
+chronology and ticker equality do not establish similarity or an outcome.
+That other record's contents are not copied into the current report.
+
+The source formats come from apps\web\lite\daily-scanner.jsx and
+apps\web\src\components\market-intelligence-page.tsx. The dock recognizes
+the instrument-bound Pubmarks dataset URL, date and numeric observation.
+Malformed or mismatched notes remain literal pointers, not quotes. A dated
+close older than five days is labelled stale. Close, volume, signal, RSI and
+rule score are shown only when supplied. A saved rule score is neither human
+confidence nor independent evidence. No feed is requested on the packet page.
+
+The v1 record optionally contains challenge.strongestCritique and
+challenge.disconfirmingTest. Both must be nonblank and at most 2000 characters.
+Save the pair atomically through the same guarded journal update as other
+edits. A changed challenge never advances a checkpoint; if risk or later was
+prepared, reset to agents so risk and follow-up must be prepared again.
+Keep the human decision, rationale and confidence. A pending challenge must
+be saved or discarded before recording a new decision. Runs and exports use
+saved values only. Draft and prepared Markdown follow the five stages and
+distinguish the saved challenge from local prompts, missing checks from
+preparation, and a planned revisit from a realized outcome. Only JSON restores
+the journal.
+
+14.3 Rollback boundary
+
+The archived Render build 4becfed in 13.7 passed a read-only round trip but
+predates the optional challenge fields. A synthetic write to ANOTHER packet
+in that client stripped the fields when rewriting the journal. Do not use
+that build as a writable rollback. Save drafts and reload old tabs before
+using the editor. Export a fresh JSON backup using a compatible client.
+
+The guided fallback revision b8e37fca5b8c73de2e46dbc5b368f262d9c37771
+retains the new decoder and packet projection. Its isolated 39-page build
+passed all 16 selected journal, runbook and original browser checks. In the
+same isolated origin, move from the workbench to this guided build, export
+Markdown, progress a different packet, export JSON and return. The challenge,
+Watch rationale, 0% confidence and report survived; the other packet resumed
+at risk. All 90 archived baseline files were checked by SHA-256. This was
+an offline rehearsal, not a rollback of production traffic.
+
+14.4 Workbench verification
+
+Using the commands and account selection in 13.2, the Lite export produced
+39 pages and the account build produced 37. TypeScript, targeted ESLint,
+route availability, API routing and documentation consistency checks
+passed. The Lite suite passed 24/24 (13 Node
+checks and 11 Chrome journeys); the mocked account tests passed 20/20 across
+desktop and tablet. The new journeys in apps\lite\design.test.mjs are:
+
+  B9  Check three columns, eight checkpoint cards and seven feed topics.
+      Inspect confidence, change stages without writes, start a decision
+      draft, switch packets in one click and check narrow-screen reflow.
+  B10 Validate, resume, save and reload a challenge. Exercise a failed
+      write, a competing tab, risk invalidation, Markdown and v1 restoration.
+  B11 Distinguish scanner and Market Intelligence observations from unusable
+      pointers. Check stale dates and mismatched instruments without fetching.
+
+B1 also follows a scanner observation through to the report. A B6 rerun
+exposed a timing problem: a test could set the hidden file input before the
+page handled changes. Import JSON now waits for the journal to load. Tests
+open the visible picker for invalid, oversized, valid and duplicate backups.
+The desktop and touch smoke used independent profiles. A saved Watch at 0%
+and its rationale survived a restored challenge edit and phone rotation;
+risk reopened without changing the source profile. The example stayed
+read-only. No unexpected requests or browser errors occurred in that run.
+
+Document-top positions in CSS px for the fresh MSFT case in 13.6. Run next
+and thesis are measured in Understand; disposition and reasoning in Decide:
+
+  Viewport        Run next     Thesis     Disposition     Reasoning
+  1566 x 858           324        646            1278          1518
+  1440 x 900           324        646            1318          1558
+  1280 x 844           324        658            1390          1650
+  1024 x 768           280        574            1218          1438
+   390 x 844           350        592            1416          1764
+   320 x 844           396        680            1684          2052
+   320 x 256           396        680            1684          2052
+
+All 35 stage/viewport pairs fit without horizontal page scrolling. Visible
+article links, buttons, text areas and disclosure summaries measured at least
+44 x 44 CSS px. At 1566, 1280, 390 and 320 x 256, all 68 sampled keyboard
+focus positions in Challenge and Decide had outlines and fit above the
+viewport bottom or fixed navigation. An empty critique exposed the error via
+its accessible description. All 20 expanded maximum-input views fit without
+horizontal overflow. These are layout and interaction checks, not task times.
+
+The 36/39 in 13.7 belongs to the earlier release. No new acceptance score is
+inferred. Desktop screen-reader review, physical mobile assistive technology
+testing and the five-participant study in 13.6 still require human reviewers.

@@ -1,0 +1,1459 @@
+AMBROSIA LITE: A STEP-ORDERED ADVERSARIAL REVIEW EXPERIENCE
+Research paper, implementation contract and QA/QC record
+Date: 2026-12-13
+Branch: ui-change
+Source baseline: d440e996565d134b6465349e0e1e33d260367242 (ambrosia-lite)
+
+1. CONCLUSION AND SCOPE
+
+Yes. The Adversarial Review experience can become substantially more coherent
+without replacing the application, adding a backend, or removing its supporting
+evidence. The principal change should be information architecture: present one
+primary review task at a time, keep the next action beside that task, and move
+nonessential diagnostics and unavailable capabilities out of the primary
+workflow. This must remain an evidence-comparison and human-judgment workspace,
+not become a generic form wizard or an automatic investment recommendation.
+
+Implemented default sequence for saved Lite packets:
+
+  1. Understand -> 2. Challenge -> 3. Check risks -> 4. Decide -> 5. Follow up
+
+The application already has eight local checkpoints. Grouping them into five
+user-facing stages changes the presentation, not the storage format.
+Keep the underlying checkpoints, human authority, backup compatibility, and
+honest descriptions of what Lite does and does not do. The original design
+contract in section 2.2 takes precedence over convenience or fewer clicks.
+
+Scope is the saved-packet family at:
+  https://ambrosia-lite.onrender.com/review/packet/?id=<local-review-id>
+
+This includes new, partially reviewed, confidence-pending, decided, revisited,
+restored, and missing packets. Related entry and exit surfaces include guided
+intake, Review Queue, Decision Packets, Outcomes & Memory, and report downloads.
+Full-stack and read-only preview variants require explicit capability treatment;
+they must not accidentally acquire Lite-only behavior.
+
+The Lite redesign is implemented on the ui-change branch. Section 13
+records what was built and tested. Retain the original observations, fault
+descriptions and source references below as baseline evidence, not descriptions
+of the new build. Deployment is not acceptance or release sign-off.
+The page-wide functionality goal is governed by the QA/QC release contract in
+section 8.2. Neither a cleaner layout nor a passing demo establishes "100%"
+functional completeness. The two run controls remain first-class workflow
+capabilities, with distinct contracts in section 5.6.
+
+2. METHOD, EVIDENCE, AND LIMITATIONS
+
+The supplied saved-packet page was inspected in the shared browser using its
+accessibility snapshot, a desktop screenshot, and read-only DOM measurements.
+Responsive layout was probed at 390, 320, and 1280 CSS-pixel widths, then the
+original browser sizing was restored. No checkpoint, confidence, decision,
+import, or other journal record was changed during this review.
+
+The corresponding Lite route, journal adapter, checkpoint model, shared
+workbench, and existing tests were inspected at the baseline above. These are
+separate evidence sources: the deployed commit was not independently established.
+Non-visible lifecycle states below are source-derived requirements, not claims
+that every state was exercised on the live site.
+
+Original intent was additionally checked against the repository's initial
+commit, 23d726cdcb54f2267bf7921d54a4c8c00102b688, rather than inferred solely
+from today's Lite restrictions. Its README and workbench establish the original
+product loop and presentation. Later in-project implementation documents
+distinguish the richer packet and governance evolution from that initial MVP.
+[D1-D4]
+
+Historical investor materials were used only as product context: they explicitly
+warn that their implementation and performance claims are unverified. An
+external archive was not inspected because access outside the project scope
+was blocked. This paper therefore traces intent to accessible repository
+history and in-project sources, not to every preceding research paper. [D5]
+
+Measurements for the observed pending packet:
+
+  Viewport       Document height   Thesis heading Y   Decision controls Y
+  1566 x 858       2955 px            861 px             2473 px
+   390 x 844       7842 px           2093 px             6531 px
+   320 x 844       8818 px           2279 px             7373 px
+  1280 x 844       3299 px            973 px             2807 px
+
+Y is the element's distance from the document top, not a task-time measure.
+The responsive probes found 24 buttons inside the packet's main content, of
+which 15 were effectively disabled, including inherited fieldset disabling.
+These counts exclude global navigation. No document-level horizontal overflow
+was detected at the inspected widths. The dominant problem is therefore not
+simply failure to fit the screen: it is hierarchy, vertical length, and competing
+tasks.
+
+This is a heuristic and implementation review, not a usability study, a complete
+WCAG audit, or evidence of improved completion rates. Only structural UI facts
+are recorded here; the user's packet ID, thesis, and decision data are omitted.
+
+2.1 Original purpose, not just the current screen
+
+The initial README describes a pre-trade review: a person brings a thesis before
+acting; the application structures and challenges it, supplies a validation
+specification or refusal, asks tradeability questions, and records the person's
+judgment as decision memory. It explicitly rejects a chat-first interface, live
+execution, naive backtest results, and architecture spectacle as product goals.
+Successful use is disciplined judgment, including deciding not to proceed. [D1]
+
+The original workbench put the thesis artifact, critique, disconfirming test,
+validation, supporting evidence, decision controls, and audit within one
+workspace, with memory, calibration, and source-library views. This establishes
+that contextual comparison and durable learning were deliberate intentions,
+not accidental clutter. The initial layout was not identical to today's
+left-context/center-analysis/right-context arrangement; both support inspecting
+evidence while retaining decision context. [D2, L2]
+
+Later packet extensions add market, technical, sentiment, inter-market,
+fundamental, agent, confidence-breakdown, and risk information. Later governance
+adds versioned provenance, deterministic disconfirmation/risk gates, authorized
+human decisions, and outcome memory. These are extensions of the review, not
+grounds to redefine it as a provider dashboard or a trade-execution funnel.
+They also are not a list of capabilities presently deployed in Lite. [D3, D4]
+
+2.2 Intent-preservation contract
+
+Original or evolved intent        Required treatment in the proposed flow
+
+Structure before judging         Understand retains instrument, horizon,
+[D1, D3]                         expression, thesis, claim classification,
+                                 assumptions, contradictions, and sources.
+                                 A generic thesis summary is not a substitute
+                                 for distinguishing evidence from inference.
+
+Try to disprove the thesis       Challenge exposes the strongest critique
+[D1, D2]                         alongside the thesis and a falsifiable
+                                 disconfirming test. Do not reduce adversarial
+                                 review to agreeable prose or a confidence bar.
+
+Validate honestly; refuse        Check risks explicitly includes validation
+when necessary [D1-D4]           specification/refusal AND tradeability.
+                                 Missing data, refusal, and policy blocks
+                                 remain visible, distinct states. Continuing
+                                 is not a pass, backtest, or resolution.
+
+Compare evidence in context     Guided stages prioritize attention, not
+[D2, L2]                         isolate information. Keep the thesis and
+                                 relevant source/risk context available during
+                                 critique and decision; allow inspection of
+                                 the packet without changing progress.
+
+Human decision authority         Decide keeps all four dispositions. Watch,
+[D1, D2, D4]                     Reject, and Needs more data are legitimate
+                                 results, not failures to finish the wizard.
+                                 Confidence or model synthesis never makes
+                                 the human decision or places an order.
+
+Honest provenance and gates      Show relevant source/mode, staleness,
+[D3, D4]                         unavailable evidence, refusal, and blockers
+                                 beside the claim or decision they qualify.
+                                 Only low-level diagnostic detail is deferred.
+
+Decision memory and learning     Preserve saved rationale, evidence context,
+[D1, D2, D4]                     audit, confidence provenance, and revisit
+                                 links. Full-stack observed outcomes and
+                                 calibration are not replaced by a download.
+                                 Lite offers a plan, not realized performance.
+
+Reproducible, governed state     A view change must not alter a decision,
+[D4, L3, L4]                     invent progress, or bypass an existing gate.
+                                 Keep the applicable version/invalidation
+                                 rules and retained evidence when revisiting.
+
+2.3 What may change, and what may not
+
+Permitted changes include grouping, hierarchy, plain-language labels, responsive
+layout, secondary disclosures, and a clearer explicit save action. Five stages
+are a proposed navigational grouping, not the original number of product
+operations and not a new business-state machine.
+
+The original review loop still maps into them: thesis and claims -> Understand;
+adversarial critique and disconfirming test -> Challenge; validation/refusal
+and tradeability -> Check risks; synthesis and human judgment -> Decide;
+decision memory and follow-up -> Follow up. Retrieval supports the claims and
+challenge; it does not disappear because it lacks a separate top-level tab.
+
+Not permitted as part of this UI proposal: dropping claim/source distinctions,
+concealing material dissent or refusals, weakening policy gates, manufacturing
+agent/validation evidence in Lite, relabeling human confidence as a model score,
+or equating report generation with an observed outcome. Existing trial-count
+and calibration information in applicable variants remains inspectable; do not
+invent trial counts or empirical calibration for Lite. [D1-D4, L6]
+
+3. WHY THE BASELINE PAGE FELT SCATTERED
+
+3.1 Supporting machinery precedes the actual review.
+
+The opening order is the title, Integration KPIs, a Demo runbook, provider/status
+metadata, and eight checkpoint cards. The thesis starts just below the original
+desktop viewport and much farther down on narrow screens. Workspace-wide
+integration measures do not answer the immediate question, "What should I do
+with this packet?" [L1, L2]
+
+3.2 There is an ordered indicator, but not an ordered working surface.
+
+The checkpoint strip is followed by three parallel columns: thesis and sources,
+analysis, and market/risk information. Decision controls sit after the columns.
+On mobile these columns become a long serial document. Users must reconcile the
+runbook order with a different content order and then find the appropriate
+control elsewhere. Changing card colors alone would not solve this. The problem
+is competing hierarchy and distant controls in the observed composition, not
+the principle of contextual, multi-panel evidence review. Preserve that
+principle while improving the default path. [L1, L2, D2]
+
+3.3 Lite displays too much unavailable full-stack functionality.
+
+Run analysis, Prepare backtest, Derive confidence, Integrate, market Refresh,
+risk Evaluate, Record outcome, and signal-writeback controls remain visible but
+disabled. The shared ServerControls wrapper disables whole regions rather than
+providing a Lite-specific composition. This is honest about availability, but
+still requires users to interpret controls they cannot use. Some useful local
+critique and risk content also lives inside these disabled regions. [L2]
+
+Do not remove the useful evidence together with the unavailable controls.
+Separate readable local content from server-only actions.
+
+3.4 Different kinds of progress appear to have equal authority.
+
+"Source context prepared", a supplied evidence pointer, deterministic critique,
+human confidence, and verified analysis are not interchangeable. "Live workflow
+feed", provider provenance, schema labels, and generated confidence-looking
+values can distract from the narrower truth: Lite prepares local prompts and
+saves the user's judgment; it does not perform a live adversarial agent review.
+The current README and journal implementation explicitly document this boundary.
+[L2, L3, L4, L6]
+
+3.5 Preparation, decision, and post-decision work compete on one screen.
+
+Report generation is offered in an unfinished checkpoint card; a signal-action
+proposal follows the human decision controls; an outcome panel is present before
+a decision exists. Some actions are legitimate, but their timing and emphasis
+are confusing. Draft export should remain available, clearly labeled as draft,
+rather than looking like the recommended next step. [L2]
+
+3.6 Recovery and draft expectations need to be explicit.
+
+The bare packet URL cannot identify a record. An unknown ID shows an import
+message because records belong to this browser and origin, not to a remotely
+shareable packet database. Saved checkpoints, confidence, and decisions persist;
+unsaved reasoning currently remains component state. Do not imply that signing
+in restores a missing packet or that every keystroke is saved. [L3, L4, L5, L6]
+
+4. RESEARCH BASIS AND CHOICE OF PATTERN
+
+GOV.UK recommends starting question flows with one question per page, a clear
+heading, a back link, and a Continue action. W3C recommends dividing long forms
+into logical stages and exposing progress in the page title and heading. For
+Ambrosia, adapt these principles to one coherent REVIEW TASK per stage, not one
+separate screen for every datum. A critique and its disconfirming test belong
+together. [1, 5]
+
+USWDS recommends a step indicator for a reasonably stable, linear process with
+three or more high-level stages, with navigation separate from the indicator.
+It warns against treating that component as general navigation for nonlinear
+work. Therefore use a guided default route, not a progress bar that pretends
+all possible decisions and exceptions are strictly linear. [2]
+
+Progressive disclosure supports deferring specialized or infrequent controls,
+but important context must remain visible. Put provider diagnostics, schema
+versions, and audit detail behind clearly labeled disclosures; do not hide the
+strongest counterargument, missing evidence, or decision blockers there.
+Source identity, data mode/freshness, and other provenance that changes how a
+claim should be interpreted are evidence, not optional diagnostics. [3, 6, D4]
+
+A check-answers presentation gives users a chance to inspect and change their
+information before committing. Use this inside the decision stage, with a clear
+"Record decision" action, instead of making each disposition button an immediate
+save. [4]
+
+A large task-list dashboard is not the recommended replacement. GOV.UK reserves
+that pattern for longer, multi-task transactions spanning sessions and advises
+simplifying first. A small resume summary can serve returning users; it should
+not recreate the current wall of cards. [7]
+
+These sources support the design direction, not a proven ideal of exactly five
+stages. Five is a testable product hypothesis based on Ambrosia's existing tasks.
+Form-design guidance supplies navigation techniques; it does not replace the
+original evidence-review contract. Test whether guided presentation preserves
+comparison and skeptical reasoning, not merely whether users click through
+faster. A completed sequence without understanding the critique is not success.
+
+5. PROPOSED USER JOURNEY
+
+Use short indicator labels with explicit task headings in the content. The
+mapping below preserves all eight existing checkpoint identities. [L4]
+
+  Stage                 Existing checkpoints
+  1. Understand         intake + market (labeled Source context in Lite)
+  2. Challenge          agents (deterministic Adversarial critique in Lite)
+  3. Check risks        risk
+  4. Decide             confidence + decision
+  5. Follow up          outcome (Revisit plan in Lite) + report
+
+5.1 Understand the thesis and its sources
+
+Show the saved instrument, horizon, expression, thesis, and source pointers.
+Retain the claim map's sourced/assumption/inference/contradiction distinctions
+where present, with the source associated with the claim it supports or
+contradicts. Keep absent evidence visibly absent. [D1, D3]
+Reuse intake data instead of asking for it again. Distinguish supplied pointers
+from independently checked evidence; do not treat a pointer as verified because
+the user continued. If a source is absent, state that plainly.
+
+Primary action: "Continue to challenge".
+Secondary actions: Back to Review Queue; inspect source details.
+Opening the market-intelligence page is optional context, not a required live
+check. It must not silently advance a journal checkpoint.
+
+5.2 Challenge the thesis
+
+Show the strongest critique, disconfirming test, and important missing evidence
+in one reading column, with the thesis available for comparison. The test must
+make clear what observation would count against the thesis; a generic warning
+or bearish summary alone does not fulfill that purpose. Where real supporting
+and opposing evidence exists, retain both and their source links. In Lite,
+explain that these are deterministic prompts requiring human evaluation, not
+independent findings produced by live agents. [D1, D2]
+
+Primary action: "Continue to risk checks".
+Secondary action: Back.
+Place historical analogues and detailed claim provenance in labeled disclosures.
+Keep source identity, missing-evidence warnings, and any material difference
+that limits an analogue's relevance visible with the affected claim.
+Do not require a new written answer for every prompt merely to create activity.
+
+5.3 Inspect risk and uncertainty
+
+Show two explicit groups: "Validation specification or refusal" and
+"Tradeability and risk". Retain the protocol, reasons data or testing is
+insufficient, and relevant liquidity, costs, slippage, expression, and risk
+questions. A refusal is an informative review result, not an application error
+to dismiss. [D1-D4]
+
+Show blockers and unresolved issues. Describe checks as prepared or needing external
+verification, not "passed", unless the underlying evidence genuinely supports
+that status. No backtest or measured return should be implied.
+
+Primary action: "Continue to decision".
+Secondary action: Back.
+Carry unresolved issues into the decision summary instead of relying on memory.
+
+5.4 Review and record a human decision
+
+Present, in order:
+  - A compact thesis, source, critique, validation/refusal, and risk summary with
+    Change or Inspect links; critical objections remain visible at commitment.
+  - Human confidence, explicitly "Not set" until deliberately supplied.
+  - A labeled disposition radio group:
+      Pursue further research / Watch / Reject / Needs more data.
+  - Required reasoning, with the existing 2000-character limit.
+  - One primary "Record decision" action and a secondary Back action.
+
+Selecting a disposition must not itself save. Explain near the commit action:
+"Saved in this browser. This does not place an order." Preserve real Pursue
+blockers; do not make a disabled choice the only explanation of a restriction.
+Do not preselect or visually promote Pursue as the successful end of a funnel.
+The review has served its purpose when a user can defend a decision to reject
+or defer as well as one to research further. [D1, D4]
+
+The ordinary guided path requests explicit confidence, including valid 0%.
+However, the current decision-saving contract also permits an early, reasoned,
+non-executing decision before all preparation or confidence steps are complete.
+Preserve that escape route: offer a secondary "Record an interim decision"
+path, leave missing confidence and checks visibly incomplete, and do not label
+the entire review complete. The later guided revisit/report progression retains
+its existing human-confidence and decision prerequisites. [L2, L3, L4]
+
+Change links return to the summary after editing rather than forcing users to
+repeat every subsequent screen. Navigation alone never advances checkpoints.
+
+5.5 Plan the revisit and keep a record
+
+After a successful save, show the recorded disposition and reasoning, the
+existing seven-day revisit date, and the disconfirming question to reconsider.
+Explicitly distinguish a revisit plan from a realized investment outcome.
+
+Primary action for the report task: "Download local report" once its
+prerequisites hold. This finishes an export, not the decision-memory lifecycle.
+Secondary actions: Back to Review Queue; open Outcomes & Memory for JSON backup.
+Keep Markdown human-readable reports distinct from restorable JSON backups.
+Do not claim that a download was saved to disk merely because it was requested.
+Keep the saved review accessible for later reassessment. In full-stack variants,
+preserve the existing observed-outcome and calibration paths; do not replace
+them with Lite's seven-day plan or imply that the plan measures a result.
+[D1, D2, D4]
+
+An existing pre-completion export remains available under "Download current
+draft" in a secondary location. It must disclose missing confidence/decision
+and must not mark the guided runbook complete. This preserves the current
+independent export behavior. [L2]
+
+5.6 Purpose and contract of the two run controls
+
+"Run next checkpoint" and "Run guided demo" are two execution strategies for
+the SAME ordered runbook. They are not duplicate buttons, decorative tour
+controls, alternative investment decisions, or ordinary page navigation.
+
+Run next checkpoint:
+  Select the first unfinished checkpoint, not necessarily the section being
+  viewed. Execute at most one eligible automatic checkpoint, then return
+  control so the user can inspect the result. If the next checkpoint requires
+  a person, explain the required action instead of completing it. This is the
+  inspect-as-you-go path: it supports learning, diagnosis, review, and deliberate
+  progression through the evidence. [L3, L4, L9]
+
+Run guided demo:
+  Progress through remaining eligible automatic checkpoints in order, skipping
+  those already complete, until a human gate or a non-success result stops the
+  run. This is the assisted end-to-end demonstration/resume path, not permission
+  to manufacture evidence, set human confidence, record a decision, or fabricate
+  an outcome. A later invocation resumes from persisted/authoritative progress,
+  rather than restarting the review or bypassing the interruption. [L3, L4, L9]
+
+The word "demo" does not make it a read-only tour: in Lite it writes local
+progress and may request a report download. In the full-stack workbench it can
+invoke real backend operations under the configured provider and policy.
+Explain these effects before activation; never automatically run it on page
+load or when merely opening a stage. [L3, L9]
+
+5.6.1 Lite behavior, verified from the current implementation
+
+Both callbacks use planJournalRun and LocalPacket.run. The single-step planner
+returns one unfinished automatic step. The guided planner returns the last
+automatic step reachable before a manual gate; LocalPacket saves that checkpoint
+once, and earlier automatic steps are considered prepared by the ordered
+checkpoint model. It is not a loop making remote requests or producing new
+independent research results. [L3, L4]
+
+Starting state                    Run next checkpoint / Run guided demo
+
+Fresh packet; only intake done    Next prepares Source context only.
+                                 Guided prepares through Risk checks, saves
+                                 checkpoint=risk, and focuses Confidence.
+
+Source context done              Next prepares Adversarial critique only.
+                                 Guided prepares through Risk checks and
+                                 stops for human Confidence.
+
+Risk prepared; confidence unset  Either action requests human Confidence;
+                                 neither invents a value or advances progress.
+
+Confidence explicitly set;       Either action requests human reasoning and
+decision absent                  disposition; neither chooses or saves one.
+
+Risk and human gates satisfied   Next prepares Revisit plan only.
+                                 Guided prepares through Report and requests
+                                 the local Markdown download.
+
+Revisit plan prepared            Next or Guided reaches Report and requests
+                                 its download; this is not a realized outcome.
+
+All checkpoints done             Run controls are disabled in the UI.
+                                 Independent report download remains available.
+
+With single-step execution, reaching an automatic step immediately before a
+manual gate does not itself run that gate: the next invocation encounters it.
+Guided execution encounters the gate in the same plan and focuses the relevant
+input after a successful save. An explicit confidence of 0% is valid; an unset
+slider displaying 50% is not a recorded human judgment. [L3, L4, L8]
+
+On a failed local write, do not advance the visible stage or claim that progress
+was saved. Editing a saved decision/confidence after follow-up/report preparation
+already invalidates that preparation back to risk; subsequent execution must
+derive its work from the updated record, not an unrelated UI counter. [L3]
+
+5.6.2 Full-stack behavior is different, not an implied Lite capability
+
+The shared workbench dispatches market refresh, agent analysis, risk evaluation,
+confidence derivation, and report generation to their respective handlers.
+Human decision and observed outcome are manual gates. In particular, full-stack
+confidence derivation is not Lite's manual human-confidence action, and observed
+outcome recording is not Lite's automatic revisit-plan preparation. [L9]
+
+The executor distinguishes ok, queued, manual_required, blocked, fallback,
+skipped, and thrown errors. Guided execution continues only after ok; it stops
+on a manual gate or any other result. Queued inference needs completion and
+admission evidence before progression: a submitted job is not a finished review.
+A fallback must remain identified as such, never promoted to verified evidence
+merely to turn a checkpoint green. UI, artifacts, and underlying completion
+predicates must agree; an artifact's existence alone does not prove validity.
+[L9, D4]
+
+Retain the runbook's instructional/proof purpose: make the current checkpoint,
+what it did, output or missing evidence, provider/data mode, and next required
+human action inspectable. Where the full-stack contract supplies endpoint,
+artifact, and audit proof, keep access to that proof. In Lite disclose local
+preparation honestly rather than inventing endpoint receipts or audit history.
+
+5.6.3 Treatment in the redesigned UI
+
+Preserve both strategies in the normal runbook area. Keep one visually primary
+action and one clearly discoverable secondary action, with brief explanations:
+  - Run next checkpoint: "Prepare the next check, then pause for inspection."
+  - Run guided demo: "Prepare remaining checks until your input is needed."
+The second explanation is Lite-specific; server-enabled variants must describe
+their actual operations and side effects.
+
+The previous suggestion to retain Guided only optionally or rename it merely
+"Prepare remaining prompts" was too narrow: it also supports resume, revisit,
+and report preparation. Do not remove either capability as a simplification.
+Retain the familiar labels initially; test any label change against both modes.
+
+Keep execution separate from viewing. The proposed Back/Continue actions in
+sections 5.1-5.3 navigate between task views; they do not silently invoke the
+runbook or mark steps done. Where preparation is needed, expose the explicit
+Run action beside the task and explain its result. A five-stage visual grouping
+does not change the underlying eight-checkpoint execution contract.
+
+Busy, waiting for a person, waiting for a provider, failed, and complete need
+distinct feedback. Prevent overlapping mutation attempts while work is active;
+leave navigation, evidence inspection, and recovery usable where safe. After a
+pause show exactly what the user must do and how to resume. Never present
+"Runbook complete" as proof of profitable research, verified analysis in Lite,
+or completion of the future outcome-learning loop.
+
+6. PAGE COMPOSITION AND RELATED STATES
+
+Suggested desktop composition:
+
+  Back to Review Queue
+  [Instrument] adversarial review       [Saved locally / Unsaved changes]
+  Local prompts; no live analysis or order execution
+
+  Understand -- Challenge -- Check risks -- Decide -- Follow up
+
+  Step 2 of 5: Challenge the thesis
+  [The current task, relevant evidence, and any blocking information]
+  Run next checkpoint                   Run guided demo (secondary)
+  [What was prepared / why execution paused / next human action]
+  [Optional: supporting details]
+
+  Back                                  View risk checks (navigation)
+
+There is one primary working column and one emphasized action at a time.
+Use existing typography, panels, and focus styles; this does not require a new
+visual brand or component library. Keep a compact packet identity/context
+summary available without forcing three full-height columns into the default
+guided view. Provide an in-context "Inspect packet" or "Compare evidence"
+expansion so users can compare thesis, critique, validation, and relevant risk
+without serially reconstructing them from memory. On wide screens this can use
+side-by-side sections; on mobile preserve the same semantic reading order.
+This is another view of the same packet, not a second workflow or duplicate
+storage model. Full-stack expert presentation is unchanged by the Lite rollout.
+[D2, L2]
+
+On narrow screens, use "Step 2 of 5: Challenge" plus an optional vertical list
+of stages instead of squeezing five or eight detailed cards across the width.
+Let long content scroll; do not aim to fit all evidence into one viewport.
+Default actions can remain in normal document flow. If a sticky action area is
+introduced, it must not hide inputs or focused controls. [2, 5, 8, 9]
+Keep a consistently placed secondary "Review decision" link to the decision
+summary for users who need to act or defer early. It navigates, never commits,
+and remains subject to the same data and decision rules.
+
+Move or suppress:
+  - Integration KPIs: outside the default packet task flow.
+  - Provider selector and unavailable server buttons: absent from Lite's normal
+    interactive surface, replaced by one short capability explanation.
+  - Detailed audit events, schema versions, diagnostic identifiers: supporting
+    details. Preserve access to the audit and retain evidence-affecting source,
+    mode, freshness, refusal, and blocker information in primary context.
+  - Keep both run controls discoverable near the active task, as specified in
+    section 5.6. Reduce competing decoration, not their execution functionality.
+  - "Resume another packet": Review Queue navigation, with draft protection.
+  - Signal writeback and realized-outcome entry: absent from the Lite workflow;
+    these remain full-stack capabilities, not future steps the user can unlock.
+
+State-specific treatment:
+
+  New/partial packet:
+    Open at the first incomplete task derived from persisted progress. The user
+    may inspect earlier sections without rerunning or advancing them.
+
+  Missing source or blocked Pursue:
+    Keep the warning with the affected task and in the decision summary.
+    Allow reasoned Watch, Reject, or Needs more data under existing rules.
+    Never invent a source or imply that continuing resolves the blocker.
+
+  Confidence pending:
+    Distinguish absent confidence from 0%. Do not silently save the displayed
+    default of 50% just because the user opens or leaves the stage.
+
+  Saved decision / returning user:
+    Start with the decision summary and outstanding follow-up tasks, not another
+    mandatory walkthrough. Offer an explicit edit action. Changed confidence
+    or reasoning invalidates the prepared follow-up/report as it already does.
+
+  Imported or older v1 packet:
+    Derive progress from existing fields, including legitimately absent fields.
+    Never overwrite an existing same-ID decision during import. [L3, L4]
+
+  Missing ID / unknown packet / different browser:
+    Show a recovery page with "Open Review Queue", "Import JSON backup" in
+    Outcomes & Memory, and "Start a new review". Explain browser-local storage.
+    Do not silently substitute a sample or promise that sign-in will recover it.
+
+  Storage full, malformed backup, or concurrent edit:
+    Keep the unsaved input, report the actual failure, and offer recovery.
+    Do not advance the stage or display "Saved" after a rejected write.
+    Retain the existing 2 MiB limit and concurrent-change check. [L3, L4]
+
+  Read-only example / full-stack variant:
+    Keep the read-only label and avoid writing to the local journal. Keep
+    server-enabled workflows and their gates intact when no Lite journal
+    adapter is supplied. The first implementation should be Lite-scoped.
+
+7. IMPLEMENTATION APPROACH
+
+7.1 Recompose before rebuilding.
+
+The key seam is LocalPacket's journal adapter feeding Workbench. Gate the new
+presentation on that existing local mode, not on a hard-coded hostname. Reuse
+the local content, callbacks, and UI primitives; separate useful critique/risk
+content from ServerControls. Do not build a second independent review engine.
+Guided intake already provides staged UI conventions to learn from. [L2, L3, L7]
+
+7.2 Keep a single source of progress truth.
+
+Use journalSteps and planJournalRun for business progress. Derive the five-stage
+display from their results; do not introduce an unrelated persistent step
+counter. Viewing, preparing, saving, and verifying are separate events.
+Checkpoints record prepared material, not proof that a person read it.
+
+The existing onRun callback advances the next unfinished checkpoint, which may
+not be the stage currently being viewed. Back/Continue handlers navigate only;
+explicit execution uses the distinct single-step or guided contract in section
+5.6. Grouped Follow up must still respect the separate outcome and report
+transitions. [L3, L4]
+
+7.3 Preserve the static route and browser navigation.
+
+Keep /review/packet/?id=...; new dynamic server routes are unnecessary. A
+validated optional step parameter or fragment may support returning to a view,
+but it is only a navigation hint, never evidence of completion or authorization.
+Keep the ID intact, handle invalid hints predictably, and support Back/Forward.
+
+The current Lite router shim uses location.assign, not a full client-side
+router. If navigation must retain draft component state, implement the relevant
+client-side history/popstate handling deliberately; do not assume Next router
+behavior is available in Lite. Static exports must still load directly. [L5]
+
+7.4 Do not overpromise draft persistence.
+
+Persisted checkpoints, confidence, and decisions can already resume. In the
+first iteration keep unfinished reasoning in the packet-level draft state
+across stage changes, visibly mark it unsaved, and warn before discarding it.
+Do not claim refresh-safe autosave for this draft.
+
+The v1 decoder reconstructs allowed record fields, so simply adding a property
+such as draftRationale would not establish reliable round-trip persistence.
+Autosaved drafts, if later required, need an explicit backward-compatible
+storage/backup design, limit handling, and tests. They are not a prerequisite
+for fixing this page's hierarchy. [L3, L4]
+
+7.5 Keep implementation boundaries small.
+
+Likely change points:
+  - apps\web\src\components\workbench.tsx:
+      Lite composition, semantic stage content, decision form, capability UI.
+  - apps\web\lite\journal-ui.jsx:
+      Active stage, packet-level draft handling, save feedback, recovery links.
+  - apps\web\lite\pages\[[...slug]].jsx and navigation.js:
+      Only if needed for descriptive page titles and stage URL/history handling.
+  - apps\lite\journal.mjs:
+      Prefer no schema change; change only if a proven persistence requirement
+      cannot be represented by the current contract.
+  - Existing Lite tests and README:
+      Update selectors, behavior checks, and workflow instructions with the UI.
+
+No new UI framework, analytics service, backend, agent provider, or database is
+required for the initial Lite presentation change. This is not a claim that
+currently unsupported full-stack operations can become functional through UI
+changes alone. Implementing those capabilities needs separately scoped service,
+data, identity, and deployment work under section 8.2. Do not change financial
+rules or deploy configuration merely to make a control appear enabled.
+
+8. ACCESSIBILITY AND EVALUATION
+
+Accessibility requirements for the implementation:
+  - Use a clear page heading and meaningful title containing the active stage.
+    On an intentional stage change, move focus to its heading; preserve form
+    focus during ordinary typing or saving.
+  - Represent stages with an ordered list, an exposed current-step state such
+    as aria-current="step", and text for completed/incomplete status. A color
+    change alone is insufficient. Keep Back/Continue separate. [2, 5]
+  - Use native labeled controls and a fieldset/legend for dispositions. Expose
+    confidence's unset state and meaningful percentage to assistive technology.
+  - Associate errors with the affected input and provide actionable recovery.
+    Announce save/progress status without repeatedly interrupting reading. [11]
+  - Verify reflow at 320 CSS pixels and 400% zoom, keyboard order, visible focus,
+    and screen-reader reading order. A viewport-width probe alone is not a full
+    zoom or accessibility test. [5, 8, 9]
+  - Meet WCAG 2.2 target-size requirements: generally 24 x 24 CSS pixels or an
+    applicable spacing/other exception. Aim for 44 x 44 for important touch
+    actions as a stronger design target, not the claimed AA minimum. [10]
+
+Proposed acceptance criteria, not outcomes already achieved:
+  1. Every normal stage has one clear task heading and one emphasized next
+     action. No full-stack-only buttons appear in Lite's default task surface.
+  2. At 390 x 844, packet identity, current task, progress, and the beginning of
+     task content are visible before scrolling through any diagnostic cards.
+  3. Opening, going Back, changing a view hint, or downloading a draft never
+     marks unchecked tasks complete or records a decision.
+  4. The final commit uses an explicit disposition and nonempty reasoning;
+     blank reasoning cannot save. Unset and 0% confidence remain distinct.
+  5. After refresh/restore, persisted state resumes correctly. Duplicate imports
+     retain existing decisions, and save conflicts never produce success UI.
+  6. Decision changes invalidate prepared follow-up/report state. Draft export
+     remains possible and truthfully distinguishes pending from recorded data.
+  7. A representative synthetic packet can be reviewed with keyboard only,
+     without hidden focus, horizontal page scrolling, or lost draft text during
+     in-page stage navigation. Validate mobile and desktop reading order.
+  8. Lite packet operations make no agent, trading, or full-stack API calls.
+     Shared full-stack behavior remains unchanged.
+  9. The redesigned review still exposes each original core artifact: thesis
+     and claim distinctions, sources, strongest critique, disconfirming test,
+     validation specification/refusal, tradeability, and human disposition.
+     Check this content contract, not just the stage labels. [D1-D3]
+ 10. Users can compare the thesis with critique and relevant evidence without
+     changing saved progress, and can see material objections when deciding.
+ 11. Reject and Needs more data can be recorded as legitimate reasoned outcomes;
+     no success styling or automatic selection pushes the user toward Pursue.
+ 12. Saved decisions remain reachable through memory/history. Export does not
+     simulate a realized outcome, and full-stack outcome/calibration and
+     governance paths retain their existing behavior. [D2, D4]
+
+Use the existing journal/runbook tests for state invariants and the existing
+browser design test for guided completion, backup, and mobile regression.
+To repeat the core checks from the project root, start with:
+
+  node --test apps\lite\journal.test.mjs apps\lite\runbook.test.mjs
+  node apps\lite\build.mjs
+  node --test apps\lite\design.test.mjs
+
+The pre-implementation baseline was four passing Node checks (three journal
+tests and the runbook module). See section 13 for results on the changed build.
+Use the README prerequisites and the shared web lint/build checks. Do not
+validate against or mutate a user's live journal. [L6, L8]
+
+Before and after prototyping, run a small formative study with representative
+users on identical synthetic cases: ordinary review, missing evidence, resume
+after interruption, and a saved decision needing follow-up. Ask users to name
+their next action, explain what Lite actually did, record a reasoned decision,
+and recover a packet. Also ask them to identify the strongest objection, say
+what would disprove the thesis, distinguish validation refusal from a software
+failure, and explain where their decision can be revisited. Include a case
+where deferral or rejection is the defensible outcome. These evaluate the
+original product intention, not just ease of navigation.
+
+Record unassisted completion, time to identify the next step, wrong turns, and
+misunderstandings about live analysis or execution. An initial product target
+could be at least four of five participants identifying the next step within
+10 seconds and completing the core review without coaching. This is a proposed
+iteration threshold, not statistical proof or a result from the cited research.
+Do not add external telemetry containing theses or decision reasoning.
+
+8.1 QA: preventing defects before acceptance testing
+
+Quality Assurance defines the process and contracts that prevent defects;
+Quality Control checks the delivered page against them. Both are required.
+Before implementation, establish the following reviewable artifacts within the
+existing project workflow, without introducing a new framework by default:
+
+  - A requirements register covering every page control, content region,
+    conditional capability, navigation exit, and relevant lifecycle state.
+    Record owner, mode, inputs, preconditions, allowed mutations, output,
+    failure/recovery behavior, and the test/evidence that will establish success.
+  - A state-transition contract derived from journalSteps/planJournalRun for
+    Lite and authoritative service/policy contracts for full-stack mode.
+    Cover retries, resumptions, manual gates, version changes, and concurrency.
+  - Synthetic fixtures for absent evidence, untrusted text, long content,
+    confidence unset/0/100, each disposition, legacy imports, corrupt storage,
+    quota failure, stale edits, and server failures where applicable.
+  - A risk review prioritizing data loss, wrong-packet writes, false completion,
+    human-authority bypass, misleading provenance, and inaccessible decisions.
+    Define expected behavior before changing the layout or handler wiring.
+  - Small unit/contract tests for state and serialization, browser tests for
+    actual controls and persistence, and manual usability/accessibility checks.
+    Reuse the existing test files; do not treat snapshot or line coverage alone
+    as proof that a control works.
+  - A release checklist tying the tested commit, build, mode, configuration,
+    browser matrix, evidence, defect disposition, and reviewer approval together.
+    Keep the product-intent contract in section 2.2 as a review gate.
+
+8.2 Meaning of "100% functionality"
+
+The goal covers the WHOLE Adversarial Review page, not just the two run buttons
+or one successful path. It means every agreed functional requirement and its
+required acceptance cases is implemented and verified for the declared release
+scope. It does not mean zero possible future bugs, 100% line coverage, every
+control always enabled, or every investment claim being true.
+
+Maintain two separate measures:
+  A. Desired feature completeness: verified functional requirements divided by
+     the approved desired-feature total, including capability gaps still wanted.
+  B. Release acceptance coverage: passed applicable acceptance cases divided by
+     all required cases for that specific release, mode, and browser matrix.
+
+Publish the counts with the percentages. Failed, blocked, skipped, and untested
+required cases remain in the denominator and prevent a 100% acceptance claim.
+An unsupported feature is not implemented because its disabled or hidden state
+passes a UI test. Moving a control behind a disclosure, removing its button, or
+renaming it does not close its underlying feature requirement.
+
+Current Lite can be qualified against its honest browser-local contract while
+full-page desired feature completeness remains below 100%. Market refresh in
+the packet, live agent analysis, backtesting, derived model confidence, governed
+integration, server risk evaluation, realized outcomes, and signal writeback
+are capability gaps if they belong to the desired full-page scope. Record each
+as unsupported/pending, with dependencies and an owner; do not quietly exclude
+them to obtain a perfect score.
+
+Implementing those capabilities requires a separately approved architecture and
+deployment plan. A scope exclusion must be explicit and reported, not counted
+as a pass. Legitimate temporary disabling for busy state, missing prerequisites,
+read-only examples, or a policy refusal is correct functionality when its rule,
+explanation, and recovery path are verified. Never bypass a safety gate to
+achieve an "all buttons enabled" demonstration.
+
+8.3 QC: page-wide functional acceptance inventory
+
+The following is the minimum requirements inventory, not a claim that its cases
+already pass. Split grouped actions into independently traceable cases during
+implementation. Test the actual visible control and its persisted/output effect,
+not just the existence of a handler or an enabled button. [L2-L5, L9, L10]
+
+ID    Area / controls                  Required acceptance evidence
+
+Q01   Packet identity and loading      Correct ID/ticker/mode; loading, no ID,
+                                      unknown ID and damaged journal resolve
+                                      explicitly; never substitute a sample.
+
+Q02   Header and workspace navigation  Queue, home/workspace, history, Commands,
+                                      sign-in/out when offered, market links,
+                                      and mobile navigation reach their stated
+                                      destinations. Returning retains the right
+                                      packet and warns about unsaved input.
+                                      Validate page entry/exit contracts, not
+                                      unrelated products in their entirety.
+
+Q03   Thesis, claims, sources          Exact saved input, correct claim/source
+                                      association, no truncation hiding meaning,
+                                      missing and unverified data explicit.
+
+Q04   KPIs, badges, and provenance     Correct scope/values; local/demo/live and
+                                      stale/unknown distinctions agree across
+                                      header, task, details, and exported data.
+                                      Displayed metrics need data assertions.
+
+Q05   Both run controls                All cases in 8.4; one-step and guided
+                                      use the same progress contract without
+                                      equalizing their different stop behavior.
+
+Q06   Checkpoints, feed, disclosures   Status and content agree with record or
+                                      authoritative evidence. Expanded details
+                                      are keyboard accessible; viewing never
+                                      mutates progress. No unexplained dead end.
+
+Q07   Critique and analogue            Strongest objection and falsifiable test
+                                      are present and compare with the thesis;
+                                      analogue limitations remain available.
+
+Q08   Confidence and reasoning        Unset/0/100 and explicit default acceptance;
+                                      empty, whitespace-only, long and edited
+                                      rationale; no cross-packet draft leakage.
+
+Q09   Four human dispositions         Each allowed choice persists with reason;
+                                      real Pursue gates stay enforced. Verify
+                                      invalid input, duplicate click, failure,
+                                      correction, and reopening the decision.
+
+Q10   Report actions                  Runbook report versus independent draft
+                                      export; correct contents, filename, mode,
+                                      pending fields, regenerated edits, and
+                                      failure/retry. Download requested is not
+                                      proof of disk save or journal commit.
+
+Q11   Revisit, history, JSON backup   Correct existing date rule, restored
+                                      checkpoint/confidence/decision, duplicate
+                                      import preservation, corrupt/oversize
+                                      rejection, and no outcome fabrication.
+
+Q12   Provider/model and analysis     Full-stack: provider/model selection,
+      lifecycle                       preflight, Run analysis, queue/admission,
+                                      retry/cancel/continue/fallback and proposal
+                                      review/rollback when offered. Pending is
+                                      not success; wrong-version results cannot
+                                      attach to a different packet. Lite:
+                                      capability boundary only, not a feature
+                                      completeness pass for these operations.
+
+Q13   Prepare backtest, Derive         Full-stack: real handler results, inputs,
+      confidence, Integrate           refusal/blocked paths, provenance and
+                                      policy gates. Preparation is not a
+                                      backtest result or verified integration.
+
+Q14   Market Refresh and deep chart   Correct ticker/source/date, empty/stale
+                                      and failure states, accurate destination;
+                                      no simulated replacement labeled live.
+                                      A working market link is not proof that
+                                      packet Refresh itself is functional.
+
+Q15   Risk Evaluate                   Actual assessment or explicit insufficient
+                                      data/blocked result, retained questions,
+                                      and decision-gate consistency.
+
+Q16   Record outcome                  Full-stack: existing decision required,
+                                      observed data retained and linked to
+                                      memory; duplicate/failure handling.
+                                      Lite's revisit plan does not fulfill it.
+
+Q17   Signal proposal/writeback       Full-stack: each exposed action, optional
+                                      rationale, linked/unlinked/stale signal,
+                                      readiness, failure and duplicate handling.
+                                      A writeback is not trade execution.
+
+Q18   Cross-cutting reliability       Storage denied/full, two-tab stale write,
+                                      reload, Back/Forward, repeated activation,
+                                      wrong-packet navigation, and recovery
+                                      preserve data and truthful status.
+
+Q19   Accessibility and responsive    Keyboard, screen reader, contrast, focus,
+      behavior                        zoom, long content and mobile action area
+                                      pass section 8 requirements in each key
+                                      success, waiting, error, and blocked state.
+
+Q20   Capability/privacy boundaries   No journal data sent by Lite run actions;
+                                      no state changes in read-only previews;
+                                      source text rendered as data rather than
+                                      executable markup; unsupported service
+                                      actions never pretend to have succeeded.
+
+8.4 Mandatory execution-control test matrix
+
+R01  From a fresh record, Next advances source context only; a second activation
+     advances critique only. Assert persisted checkpoints, not just badge text.
+R02  From fresh/partially prepared records, Guided reaches risk and stops at
+     unset human confidence in Lite. Assert no decision or outcome was invented.
+R03  At each human gate, both controls stop without mutating that human field.
+     Check clear instructions and focus; explicit 0% must clear confidence.
+R04  With risk and human gates complete, Next prepares revisit only; Guided can
+     reach report. Check requested Markdown content and independent draft export
+     without falsely equating either with an observed outcome.
+R05  Reload and JSON restore resume from saved state, not intake. Editing
+     confidence/decision invalidates prepared follow-up/report as specified.
+R06  Completed runbook prevents redundant progression; reopening evidence and
+     separately downloading the report remain possible without new decisions.
+R07  Rapid/double activation, two tabs, and navigation during an operation do
+     not duplicate mutations/downloads or apply results to another packet.
+     Test conflicts and safe retries without assuming UI disabling is enough.
+R08  Write denial/quota failure preserves the previous checkpoint and unsaved
+     input. Inject failure at report preparation and verify side-effect status.
+R09  Full-stack: queued, blocked, fallback, skipped, thrown error and manual
+     gate each stop Guided. Assert no later handlers run and no unsupported
+     completion is claimed. Queued is a wait state, not a completed job.
+R10  Full-stack: after valid admitted evidence or the required human action,
+     resume at the next unfinished checkpoint; respect current packet version,
+     risk policy, and report provenance. Never auto-record an observed outcome.
+
+Existing Lite tests cover several happy-path and persistence invariants, but
+they do not establish complete browser, concurrency, accessibility, or server
+coverage. The browser design test checks gate focus, required reasoning, report
+contents, reload, and backup. The full-stack workbench tests include mocked API
+failure and decision/writeback cases. Their presence is not evidence that the
+new inventory has been executed or that production services are ready. [L8, L10]
+
+8.5 Baseline risks to resolve before signing off
+
+The current source supplies specific fault-injection targets, not grounds for
+a blanket success claim:
+  - LocalPacket.save invokes the report download callback before updateJournal
+    reaches encoding/storage.setItem. A later persistence failure can therefore
+    occur after a download request. Verify this failure path and make the
+    completion/feedback contract truthful; preserve retryability without
+    conflating exported content with committed progress. [L3, L4]
+  - Full-stack executeRunbookStep recognizes queued, but Guided stops through a
+    generic non-ok branch. Preserve the stop and verify that waiting/admission
+    is communicated consistently, rather than as a misleading success/failure.
+    [L9]
+  - Several full-stack done predicates use artifact presence. Prove that
+    fallback, stale, blocked, or wrong-version artifacts cannot be mistaken for
+    the verified completion required by a particular gate. Do not assume this
+    from a green card or from the presence of an object. [L9, D4]
+  - Lite's message is passed into the runbook with idle status. Exercise failed
+    saves as well as successful ones and verify appropriate visible/accessible
+    error feedback and unchanged progress, not merely a displayed string. [L2]
+
+These were code-derived risks at the research baseline. Section 13 records
+the subsequent browser fault injection, corrections and residual limits.
+
+8.6 Release evidence and acceptance gate
+
+For each Q/R requirement retain: requirement ID, mode, test/fixture, precondition,
+action, expected and actual result, persistence/artifact evidence, tested commit
+and environment, execution date, and pass/fail/blocked/not-run status. Redact
+personal packet data from retained traces. Use screenshots for layout evidence,
+not as substitutes for assertions about persistence, APIs, or downloaded content.
+
+The release gate is:
+  - 100% of approved desired features implemented for any claim of whole-page
+    feature completeness; explicitly disclose still-unsupported capabilities.
+  - 100% of required acceptance cases executed and passing for the stated
+    release/browser/mode scope, with no skipped mandatory cases.
+  - No open functional failures against that contract, no data-loss or
+    human-authority violations, and no unresolved critical/high-severity defects.
+    A waiver must be disclosed and cannot count a failed requirement as passed.
+  - Journal and runbook tests, updated browser scenarios, relevant web
+    lint/build checks, and applicable full-stack contract tests pass. Mocked
+    tests must be supplemented by controlled integration evidence for services
+    claimed as operational.
+  - Manual keyboard/screen-reader/zoom and representative mobile/desktop checks,
+    plus the intent-preserving usability review, are recorded. Name the browser
+    versions tested rather than claiming universal compatibility.
+  - A post-deployment smoke test uses isolated synthetic data and confirms the
+    same artifact/configuration, links, persistence, gates, and exports. Keep a
+    tested rollback route; never use a user's live journal as the test fixture.
+
+QA owns the prevention/traceability process; QC supplies execution evidence;
+the release owner accepts the explicitly stated scope and unresolved limitations.
+Until those records exist, status is "acceptance plan defined; full-page
+qualification pending", not "100% functional".
+
+9. RECOMMENDED DELIVERY ORDER
+
+First, apply the intent-preservation contract in section 2.2; distinguish
+essential evidence from diagnostics before hiding anything. Register Q01-Q20
+and R01-R10, desired capabilities, and current gaps before implementation.
+Hide unavailable
+actions from the Lite task surface and move only nonessential metadata behind
+supporting details. Second, introduce the five-stage default
+composition using the existing checkpoint contract and preserving both run
+strategies. Third, close the applicable functional and failure-recovery gaps,
+including the explicit decision commit, mobile layout, and accessibility.
+Finally, execute the QA/QC release gate and formative user evaluation, then
+verify the deployed artifact. Unimplemented server capabilities remain tracked
+work; a Lite presentation release does not silently close them.
+
+The central principle is not "show less evidence". It is "show the evidence and
+action relevant to the current decision task, with a clear route to the rest".
+
+10. EXTERNAL REFERENCES
+
+All sources below were accessed on 2026-12-13. Recommendations are paraphrased;
+the measurements and Ambrosia-specific design choices are this review's own.
+
+[1] GOV.UK Design System. "Question pages."
+    Back links, task headings, progressive question flow, and reusing answers.
+    https://design-system.service.gov.uk/patterns/question-pages/
+
+[2] U.S. Web Design System. "Step indicator."
+    Appropriate use, linearity limits, separate navigation, and accessible
+    current/completed step indications.
+    https://designsystem.digital.gov/components/step-indicator/
+
+[3] Nielsen, Jakob. "Progressive Disclosure." Nielsen Norman Group,
+    3 December 2006. Separating primary tasks from advanced/secondary features.
+    https://www.nngroup.com/articles/progressive-disclosure/
+
+[4] GOV.UK Design System. "Check answers."
+    Review before submission, clear commit actions, and return-to-summary edits.
+    https://design-system.service.gov.uk/patterns/check-answers/
+
+[5] W3C Web Accessibility Initiative. "Multi-page Forms."
+    Logical stages, accessible progress, titles/headings, and optional stages.
+    https://www.w3.org/WAI/tutorials/forms/multi-page/
+
+[6] U.S. Web Design System. "Progress easily."
+    Meaningful chunks, preserving essential context, recovery, and save/resume.
+    https://designsystem.digital.gov/patterns/complete-a-complex-form/progress-easily/
+
+[7] GOV.UK Design System. "Complete multiple tasks."
+    When task lists are appropriate and why simplification should come first.
+    https://design-system.service.gov.uk/patterns/complete-multiple-tasks/
+
+[8] W3C. "Understanding SC 1.4.10: Reflow." WCAG 2.2, Level AA.
+    https://www.w3.org/WAI/WCAG22/Understanding/reflow.html
+
+[9] W3C. "Understanding SC 2.4.11: Focus Not Obscured (Minimum)."
+    WCAG 2.2, Level AA; particularly relevant to sticky action areas.
+    https://www.w3.org/WAI/WCAG22/Understanding/focus-not-obscured-minimum.html
+
+[10] W3C. "Understanding SC 2.5.8: Target Size (Minimum)."
+     WCAG 2.2, Level AA; minimum size, spacing, and exceptions.
+     https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html
+
+[11] W3C. "Understanding SC 4.1.3: Status Messages." WCAG 2.2, Level AA.
+     https://www.w3.org/WAI/WCAG22/Understanding/status-messages.html
+
+11. LOCAL EVIDENCE INDEX
+
+Paths are relative to the Ambrosia Lite project root. Line numbers refer to the
+source baseline identified at the top, before any subsequent implementation.
+
+[L1] Live saved-packet page, inspected 2026-12-13.
+     https://ambrosia-lite.onrender.com/review/packet/
+     A valid browser-local id parameter was present during populated-page
+     inspection. The unqualified URL alone does not reproduce that state.
+
+[L2] apps\web\src\components\workbench.tsx
+     Lines 183-219: JournalWorkbench adapter and ServerControls local mode.
+     Lines 1326-1331: independent local Markdown export.
+     Lines 1444-1522: KPI/runbook/three-column/decision/signal composition.
+     Lines 1838-2054: runbook controls and eight-card presentation.
+     Lines 2414-2535: confidence, rationale, disposition and Pursue guards.
+     Lines 2922-2983: local report and unverified-evidence disclosures.
+
+[L3] apps\web\lite\journal-ui.jsx
+     Lines 12-50: JSON backup/import and preservation of existing records.
+     Lines 53-99: LocalPacket lookup, conflict detection, report invalidation,
+     save feedback, checkpoint progression, and manual-gate focus.
+
+[L4] apps\lite\journal.mjs
+     Lines 1-38: storage format, limit, eight checkpoints, and manual gates.
+     Lines 42-80: record validation, confidence constraints, allowed fields.
+     Lines 82-123: encoding, storage update, and same-ID import behavior.
+
+[L5] apps\web\lite\pages\[[...slug]].jsx
+     Lines 21-36: static routes, aliases, and preview routing.
+     Lines 40-44 and 82-92: query parameters, title, and LocalPacket selection.
+     apps\web\lite\navigation.js:1-8: location-based router shim.
+     apps\web\lite\next.config.mjs:6-24: static export and Lite module aliases.
+
+[L6] README.md:1-24, 62-68, 97-120
+     Browser-only storage, explicit Lite limitations, checkpoint behavior,
+     optional identity boundaries, and local check prerequisites.
+     apps\web\lite\store.jsx:5-14
+     Generated packet adaptation, unset confidence, and seven-day revisit.
+
+[L7] apps\web\src\modules\adversarial-review\intake\new-review-flow.tsx
+     Lines 97-110 and 174-245: existing staged intake and local validation.
+
+[L8] apps\lite\runbook.test.mjs:1-39
+     Synthetic checkpoints, human gates, 0% confidence, backup persistence,
+     and invalid checkpoint checks.
+     apps\lite\design.test.mjs:70-128
+     Guided review, manual focus, required reasoning, report, reload, backup,
+     duplicate import, and the transition to mobile-navigation checks.
+
+[L9] apps\web\src\components\workbench.tsx at the Lite source baseline.
+     Lines 1117-1323: full-stack report generation, checkpoint execution,
+     single-step and guided orchestration, stopping and error behavior.
+     Lines 1467-1468: distinct journal callbacks for Next and Guided.
+     Lines 1875-2053: status display, run-control enablement, and report action.
+     Lines 2056-2165: full-stack checkpoints, completion predicates, manual
+     decision and outcome gates; contrast with the Lite semantics in [L4].
+
+[L10] Existing quality evidence sources at the Lite source baseline.
+      apps\lite\journal.test.mjs:1-39: backup, invalid data, failed persistence.
+      apps\lite\design.test.mjs:70-129: browser-level Lite run-control journey.
+      apps\web\tests\workbench.spec.ts:1-215: mocked workbench, report fallback,
+      governed decision failure, safe dispositions, and stale-signal writeback.
+      Only the journal/runbook Node command was executed for the original
+      paper. These baseline references are not results for the changed build.
+
+12. ORIGINAL DESIGN AND EVOLUTION SOURCES
+
+These in-project sources establish intent separately from the external UX
+guidance. Historical design statements are not deployment or performance
+attestations. Initial-commit references are deliberately distinct from the
+Lite baseline used for [L2-L8].
+
+[D1] README.md at initial repository commit
+     23d726cdcb54f2267bf7921d54a4c8c00102b688.
+     Lines 3-18: purpose and original eight-part product loop.
+     Lines 78-82: design principle and explicit non-goals.
+     Reproduce with: git show 23d726c:README.md
+
+[D2] apps\web\src\components\workbench.tsx at the same initial commit.
+     Lines 123-145: workbench, evidence, decision, audit, memory, calibration,
+     and source-library composition.
+     Lines 332-373: thesis, trial context, critique, disconfirming test,
+     analogue differences, and explicit validation/refusal.
+     Lines 453-474: human-owned disposition, confidence, and follow-up.
+     Reproduce with:
+     git show 23d726c:apps/web/src/components/workbench.tsx
+     (The forward slashes here are Git object-path syntax, not shell file paths.)
+
+[D3] docs\IMPLEMENTATION_NOTES.md at the Lite source baseline.
+     Lines 153-175: review.v1 core and the subsequent packet.v1 extensions.
+     Used to distinguish the original review from richer packet features,
+     not to validate the document's historical completion claims.
+
+[D4] docs\SELECTIVE_INTEGRATION_IMPLEMENTATION.md at the Lite source baseline.
+     Lines 10-28: later governed lifecycle, provenance, disconfirmation, risk,
+     human decision, outcome memory, and invalidation invariants.
+     These full-stack contracts must be preserved where applicable; this
+     document does not establish that they are deployed on the Lite site.
+
+[D5] docs\INVESTOR_PRESENTATION.md at the Lite source baseline.
+     Lines 3-5: explicit warning about unverified historical claims.
+     Lines 19-33 and 65-73: product motivation, structured skepticism, explicit
+     human dispositions, and the intended decision-memory learning loop.
+     Used only as corroborating design context, not runtime evidence.
+
+13. IMPLEMENTATION AND VERIFICATION RECORD - 2026-12-13
+
+13.1 Candidate and boundaries
+
+The initial local tests used the implementation on top of the proposal
+53b33ab2e5e2ab143118e0e1bdb14ced5ce19cf7, not that commit alone.
+Initial 92-file apps\lite\out aggregate SHA-256 (including section 13.5):
+  79eae13d638db5b9f832c962d01464d2d900bd7529f6dcea0a359f8477f30738
+After the confidence description fix in 13.6, the 92-file local release
+candidate (Next build 4QHnHHZVumfyNxlBLH4aV) passed the Lite suite again:
+  852e53d956640d5985aa6744231058d5c54f12320d8b87053c2da57f3b4048e4
+Input: sorted Windows relative filenames (UTF-8), each followed by NUL and
+the binary SHA-256 of that file. These identify local exports, not Render
+artifacts. On Render, Lite now uses RENDER_GIT_COMMIT as the Next build ID.
+Compare that ID in the live page's __NEXT_DATA__ with the published SHA,
+not with a local Next ID. See https://render.com/docs/environment-variables.
+
+Windows, Node 26.14.0, Next.js 15.5.21, Playwright 1.61.0 and installed Chrome
+158.0.8127.109. The static browser suite served the export with the Lite
+Blueprint's content policy and intercepted requests. Only synthetic journal,
+identity and market fixtures were used. Account tests used the development
+server on loopback, mocked APIs, one worker and the desktop and 1024 x 768
+tablet projects with Chrome. No provider, real account or user journal was
+used for acceptance. No schema, backend, hosting topology or financial-policy
+change.
+
+Lite UI: apps\web\src\components\journal-review.tsx handles the five views.
+The journal adapter selects this path before account hooks run. The optional
+step values understand, challenge, risk, decide and follow-up are view hints,
+not saved progress. LocalPacket and apps\lite\journal.mjs still own reads,
+mutations and planning. The v1 key, eight checkpoints and 2 MiB limit remain.
+Writers use a shared Web Lock where available and compare the entire expected
+record before saving. Without Web Locks the comparison is not an atomic
+cross-tab transaction. In-page drafts are not autosaved.
+
+Account UI: the expert layout and service handlers remain separate. The
+section 8.5 corrections distinguish waiting, blocked and missing results;
+validate admission, packet identity/version and report provenance; expose
+checkpoint evidence; and bind report retries to a packet version. A local
+fallback or partial report can be read without satisfying the verified report
+checkpoint. No account operation became available in Lite.
+
+13.2 Reproduction and evidence key
+
+Use the README local checks, including the daily market, scanner and optional
+identity modules. Build Lite before running the design tests. From apps\web,
+use the project TypeScript check (tsc --noEmit --incremental false), ESLint
+with --ext .jsx --max-warnings=0 on the changed web files, next build and
+node scripts\test-route-availability.mjs. For account checks, run the existing
+Playwright projects against Next development mode, selecting workbench.spec.ts
+with this grep expression (one line):
+  focused decision workbench|governed decisions|soft-policy|signal proposal|new review creates|guided checkpoints|report proof
+
+Executed: Lite build 39 pages; account build 37 pages; TypeScript, targeted
+ESLint and route checks passed. Node reported 20/20 passes (12 non-browser
+checks and eight browser journeys); Playwright reported 20/20 passes (ten
+selected account scenarios in each of two projects). No skipped tests in
+these runs. The following keys identify the reproducible acceptance fixtures.
+
+J  apps\lite\journal.test.mjs and runbook.test.mjs: v1 decoding, mutations,
+   no-op saves, invalidation, failed writes, stale/deleted records and planner.
+B1-B8 are the eight named scenarios in apps\lite\design.test.mjs, in order:
+   B1 Guided intake, partial resume, Watch, report, backup, mobile navigation.
+   B2 Long literal text, absent source, refusal, comparison, history and Reject.
+   B3 Keyboard-only preparation, both gates, zero confidence and Pursue.
+   B4 Single steps, duplicate activation, Needs more data, failures and edits.
+   B5 Lock contention, stale tabs, packet isolation and read-only preview.
+   B6 Missing/damaged storage, v1 restore, duplicate and invalid imports.
+   B7 In-flight navigation, repeated execution and denied storage.
+   B8 Ticker-bound exit, identity and workspace links, queue and return.
+W  apps\web\tests\workbench.spec.ts, mocked account scenarios selected above.
+V  Rendered layout and accessibility-tree probes described in 13.5.
+
+13.3 Functional trace (section 8.3)
+
+Each PASS below is scoped to the stated local behavior and fixtures, not a
+claim about live services. The inputs, allowed writes and expected results are
+in sections 5-8 and the named tests; the observed results follow. Lite UI owns
+navigation and accessibility, journal engineering owns v1 writes and recovery,
+and account engineering owns the client/service boundary. QC reruns the tests;
+QA and the release owner retain the broader approval gates.
+
+Q01 PASS B1/B6/B7: the selected packet loaded. No ID, unknown ID, malformed
+    data and denied reads produced recovery actions, not sample substitution.
+Q02 PASS B1/B2/B6/B8: queue, local workspace, home, memory, intake, Commands,
+    identity links when offered, mobile navigation and ticker return worked.
+    Leaving a dirty review raised a browser warning; cancelling kept the draft.
+Q03 PASS B2/B3: saved thesis and expression, long literal markup, claim types,
+    missing evidence and pointer-to-claim association survived comparison.
+Q04 PARTIAL B1-B4/W: local, human, pending and unverified states matched the
+    record and Markdown. Workspace KPI accuracy across real accounts is open.
+Q05 PASS B1-B7/J: both Lite execution strategies matched R01-R08. Account
+    stop/resume behavior was checked separately against mocks only.
+Q06 PASS B2/B3/B4: keyboard disclosures, current step and prepared/recorded
+    labels agreed with the journal. Inspection did not write progress.
+Q07 PASS B2: thesis, counterargument, falsifier and explicit analogue gap
+    were available together without creating retrieval evidence.
+Q08 PASS B1-B5: unset, explicit 50%, 0%, 100%, invalid percentage, blank,
+    whitespace, 2000-character bound, draft retention and isolation checked.
+Q09 PASS B1-B4: all four reasoned dispositions persisted. Refusal blocked
+    Pursue, not Reject. Selection alone, invalid and failed saves did not commit.
+Q10 PASS B1-B4/B6: downloaded Markdown filenames and bodies distinguished
+    drafts, saved values, proposed/planned revisits and regenerated reports.
+    Preparation failure and download failure had different recovery paths.
+Q11 PASS B1/B3/B6/J: Jan 15 to Jan 22 UTC; JSON restored the decision, 0%
+    and checkpoint, preserved duplicates and rejected corrupt/oversize input.
+Q12 OPEN W: preflight, queue, admission and wrong-version cases passed with
+    mocks. Provider engineering must qualify real workers and the full proposal,
+    cancellation, recovery and rollback lifecycle. No live agents in Lite.
+Q13 OPEN: research/platform engineering owns data, scoring and governance for
+    backtesting, derived confidence and integration. No Lite equivalents.
+Q14 OPEN B1/B8: the correct market page, stale quote and feed failure paths
+    worked with fixtures. Data engineering must qualify packet market refresh.
+Q15 OPEN W: alert stopped the mocked run. Risk engineering must verify live
+    assessments, policy and insufficient-data handling. Lite shows questions.
+Q16 OPEN: memory engineering must qualify actual observations and resolution.
+    Neither Lite's plan nor account placeholder data counts as observed P&L.
+Q17 OPEN W: tested signal replacement and HOLD writeback with mocks. Signals
+    engineering owns service availability, duplicate and failure integration.
+Q18 PASS B2/B4-B7/J: stale/deleted records, contention, quota, denial, rapid
+    clicks, reload and view changes did not silently replace the saved record.
+Q19 PARTIAL B2/B3/V: keyboard, reflow, focus and sampled contrast passed.
+    Human screen-reader and representative device checks remain outstanding.
+Q20 PASS B1-B8: no unexpected network requests or page errors. Literal note
+    text remained data, preview controls were disabled and records unchanged.
+
+13.4 Execution trace and defects corrected
+
+R01 PASS B4: two Next activations persisted market and then agents, not risk.
+R02 PASS B1/B3: partial and fresh Guided runs saved risk, no invented inputs.
+R03 PASS B3/B4: both controls stopped at each gate; 0% unlocked the decision.
+    Focus went to confidence, then the disposition group or missing reasoning.
+R04 PASS B1/B3/B6: Next saved outcome only; Guided reached report. Draft
+    export left the saved checkpoint intact even with a prepared revisit.
+R05 PASS J/B1/B4/B6: restore resumed; changing confidence or the saved reason
+    reset follow-up to risk. A no-op edit preserved the prepared report.
+R06 PASS B1/B4: a completed run disabled both controls; re-export did not write.
+R07 PASS B4/B5/B7: duplicate clicks, a held lock, conflicting writes and a
+    delayed run did not duplicate a download or take over another view.
+R08 PASS B4/B7: quota failure left the draft and checkpoint intact, announced
+    failure and requested no report. Storage now precedes download. A later
+    download failure kept report prepared; retry requested a single download.
+R09 MOCK PASS W: reproduced misleading queue feedback and progression after a
+    missing snapshot. Queued, preflight blocked, fallback, skipped, thrown
+    wrong-packet response and manual gates stopped Guided; verified POST order.
+R10 MOCK PASS W: admission resumed at risk, an alert paused the run, and a
+    human Watch resumed at the outcome gate without an outcome POST. A wrong
+    operation version was not attached. A fallback previously marked Complete
+    is now unverified. Wrong-version reports were rejected; retry keys were
+    reused within a version and changed on refresh. Partial was not verified.
+
+13.5 Rendered checks and remaining qualification
+
+Synthetic short MSFT packet, no decision. Document-top Y coordinates in CSS
+pixels, measured in the appropriate view, not two controls on one long page:
+
+  Viewport                  Understand: thesis    Decide: disposition group
+   320 x 844                        590                         1826
+   390 x 844                        522                         1542
+  1280 x 844                        464                         1160
+  1440 x 900                        464                         1160
+  1566 x 858                        464                         1160
+   320 x 256 (native 400%)          590                         1825.5
+
+All five views reflowed in each configuration. At 390 x 844 the thesis began
+above mobile navigation. The accessibility tree ordered the decision evidence,
+confidence, disposition, reasoning and commit action correctly. Sampled enabled
+article text against composited solid backgrounds had minimum contrast 7.71:1;
+this is not a site-wide contrast audit. Long input previously overflowed the
+expanded comparison; the constrained grid now wraps it. In a disposable Chrome
+profile, 400% page zoom reduced 1280 x 1024 to 320 x 256. The fixed navigation
+previously covered 17 px of the reasoning field. Short Lite review viewports
+now place navigation in document flow. All 19 exercised Decide tab targets
+had visible outlines and fit above the viewport bottom; zero exceptions.
+These synthetic measurements are not a controlled comparison with the original
+live packet, task-time results or human screen-reader certification.
+
+Scorekeeping for section 8.2:
+  A. Minimum inventory: 12/20 groups (60%) have PASS evidence for their
+     declared local scope, 2/20 (10%) are partial and 6/20 (30%) remain open.
+     The eight server capabilities in section 8.2 remain unsupported in Lite.
+     The groups are not an approved, individually weighted product feature
+     total. No whole-product feature-completeness percentage is claimed.
+  B. Initial UI acceptance evidence: eight Lite journeys, twenty mocked account
+     executions and six rendered configurations (34/39). The last five cases
+     below remain in the denominator. Repeats, automated preflights, unit,
+     lint, routing and build checks do not add cases.
+
+13.6 Human acceptance cases: fixtures, preflight and remaining work
+
+In a disposable browser profile open /history/#journal-backup and import
+docs\ui-change-cases.json. Use a fresh profile per version and participant;
+duplicates preserve earlier answers. Never clear or seed a personal journal.
+Use the four synthetic reviews in Review Queue on both versions:
+  MSFT  Start fresh. Explain the objection and what could disprove the thesis.
+  NVDA  Assess an unsupported performance claim. Explain why Pursue is blocked
+        and record a defensible response without assuming a service failure.
+  AAPL  Resume after source context; distinguish inspection from execution.
+  META  Recover the saved Watch at 0%, plan a revisit and export the record.
+        Distinguish the plan from an outcome, and Markdown from a v1 backup.
+
+1. OPEN - human keyboard and screen-reader review on desktop. Use keyboard
+   only with a screen reader; verify spoken stage changes, focus, objections,
+   unsaved vs saved confidence, errors and confirmation through the report.
+   Automated preflight: Chrome traversed all five stages with 64 visible
+   focus checks (not distinct controls), including keyboard error correction,
+   draft retention and export. The Chrome accessibility tree exposed the range
+   as a number even with aria-valuetext. Both confidence inputs now describe
+   the 50% default, unsaved value and stored assessment separately. B3/B4
+   reproduced the missing descriptions before the fix and passed after it.
+   Roles and descriptions do not prove what a screen reader actually speaks.
+
+2. OPEN - representative mobile device and assistive-technology review.
+   Repeat NVDA on a physical phone with VoiceOver or TalkBack. Check swipe
+   order, progress, refusal, the on-screen keyboard, rotation with a draft,
+   reason validation, save, reload and access to follow-up. Chrome touch
+   emulation exercised 16 taps with at least 44 x 44 CSS px target boxes and
+   unobstructed centers, 390 x 844 and 844 x 390, errors, rotation, Reject
+   and reload. It did not exercise a phone's screen reader or soft keyboard.
+
+3. OPEN - formative study. Use the section 8 tasks with five representative
+   participants; alternate version order. Keep expected answers with the
+   facilitator. Record first unassisted identification of the next action in
+   seconds, unassisted completion, wrong turns and misconceptions. Report how
+   many meet both criteria (within 10 seconds and unassisted completion);
+   4/5 is the proposed target. No participants or task times are claimed.
+   Automated fixture check: both versions opened all four records without
+   writing. For identical MSFT data, document-top Y in CSS px changed as follows:
+                          Run next checkpoint       Reasoning textarea
+      1440 x 900               413 -> 381             2609 -> 1380
+       390 x 844               942 -> 449             6858 -> 1890
+   The new textarea was measured after choosing Review decision. This compares
+   geometry across views, not time, total effort or task comprehension.
+
+For each session retain: date | build | device, OS, browser and AT versions |
+anonymous participant code | case | result and timing | observed issue |
+retest and reviewer disposition. Do not collect personal investment data.
+
+13.7 Delivery checks
+
+4. PENDING - post-deployment smoke. Verify the live build, headers, links,
+   gates, persistence, downloads and clean-profile restore with synthetic data.
+
+5. PASS - offline rollback rehearsal using the previous live static site.
+   Before promotion, the public build XaaLLY2CTFLSMBGi67Qpb was archived
+   outside Git with a file manifest; all 90 files verified after extraction.
+   Aggregate SHA-256 using the section 13.1 method:
+     2cf5c86178225f6167dedddbd85ae87ecc50cce02bd0571892c3c7fab469cd77
+   On one isolated origin, use the previous build to import the cases and
+   prepare MSFT source context. Switch to the candidate, resume Challenge,
+   save 0%, Watch and a reason, prepare the report, then export JSON. Serve
+   the previous build again. The stored v1 string stayed byte-identical on
+   each switch. The old UI read the decision, exported equivalent JSON,
+   preserved it during a duplicate import and wrote the next AAPL checkpoint.
+   Returning to the candidate resumed AAPL at Check risks with MSFT intact.
+   A clean old-build profile also restored the newer four-record backup.
+   No live traffic was rolled back. For an actual rollback, choose the prior
+   successful deploy in Render, verify build and headers, repeat the smoke
+   test, and review auto-deploy settings before resuming delivery. Dashboard
+   rollback disables auto-deploys. See https://render.com/docs/rollbacks.
+
+Provisional UI acceptance: 35/39 (89.7%) passed. Four cases remain open.
+Full-page qualification and reviewer approval are pending. Service claims
+still require separate live integration evidence.

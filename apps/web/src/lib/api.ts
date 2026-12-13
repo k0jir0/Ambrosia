@@ -920,19 +920,23 @@ export async function listJobs(): Promise<JobRecord[]> {
 
 const reportIdempotencyKeys = new Map<string, string>();
 
-export async function generateReport(packetId: string): Promise<ReportArtifact> {
+export async function generateReport(packetId: string, packetVersion?: number): Promise<ReportArtifact> {
   const apiBaseUrl = getApiBaseUrl();
   if (!apiBaseUrl) throw new ApiUnavailableError();
-  let idempotencyKey = reportIdempotencyKeys.get(packetId);
+  const requestKey = JSON.stringify([packetId, packetVersion]);
+  let idempotencyKey = reportIdempotencyKeys.get(requestKey);
   if (!idempotencyKey) {
     idempotencyKey = crypto.randomUUID();
-    reportIdempotencyKeys.set(packetId, idempotencyKey);
+    reportIdempotencyKeys.set(requestKey, idempotencyKey);
   }
   const response = await fetchWithTimeout(
     `${apiBaseUrl}/packets/${encodeURIComponent(packetId)}/report`,
     { method: "POST", headers: { "Idempotency-Key": idempotencyKey } },
   );
   const report = await readJsonResponse<ReportArtifact>(response);
+  if (report.packetId !== packetId || (packetVersion != null && report.packetVersion !== packetVersion)) {
+    throw new ApiRequestError(409, "Report does not match the current packet version.", "RESPONSE_CONTRACT_INVALID");
+  }
   if (!["ticker-intelligence-report.v1", "ticker-intelligence-report.v2"].includes(report.schemaVersion ?? "")) {
     throw new ApiRequestError(502, "Unsupported report schema returned by API.", "RESPONSE_CONTRACT_INVALID");
   }

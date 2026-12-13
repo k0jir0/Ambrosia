@@ -1,5 +1,5 @@
 const format = "ambrosia-lite.v1";
-const storageKey = "ambrosia.lite.journal.v1";
+export const storageKey = "ambrosia.lite.journal.v1";
 export const maxBytes = 2 * 1024 * 1024;
 export const decisions = new Map([
   ["watch", "Watch"], ["needs_more_data", "Needs more data"],
@@ -7,21 +7,25 @@ export const decisions = new Map([
 ]);
 const automatic = ["market", "agents", "risk", "outcome", "report"];
 
+export function revisitDate(createdAt) {
+  return new Date(Date.parse(createdAt) + 7 * 86400000);
+}
+
 export function journalSteps(entry, review) {
   const last = automatic.indexOf(entry.checkpoint);
   const saved = id => automatic.indexOf(id) <= last;
   return [
     { id: "intake", label: "Intake", done: true, detail: entry.input.ticker, actionLabel: "Open review" },
     { id: "market", label: "Source context", done: saved("market"), actionLabel: "Inspect source context",
-      detail: saved("market") ? (entry.input.sourcePointer ? `Unverified pointer: ${entry.input.sourcePointer}` : "No source supplied. Evidence is missing.") : "Check the supplied pointer, without fetching market data." },
+      detail: saved("market") ? (entry.input.sourcePointer.trim() ? `Unverified pointer: ${entry.input.sourcePointer}` : "No source supplied. Evidence is missing.") : "Check the supplied pointer, without fetching market data." },
     { id: "agents", label: "Adversarial critique", done: saved("agents"), actionLabel: "Prepare challenge",
       detail: saved("agents") ? `${review.strongestCritique} Disconfirming test: ${review.disconfirmingTest}` : "Prepare the deterministic counterargument and disconfirming test." },
     { id: "risk", label: "Risk checks", done: saved("risk"), actionLabel: "Inspect validation and risk",
       detail: saved("risk") ? [review.validation.refusalReason ?? review.validation.protocol, ...review.tradeability.map(item => item.question)].join(" ") : "Surface validation limits and tradeability questions; no backtest is run." },
     { id: "confidence", label: "Confidence", done: entry.confidence !== undefined, actionLabel: "Set human confidence",
-      detail: entry.confidence === undefined ? "Not recorded" : `Human assessment: ${entry.confidence}%`, manualGate: "Choose your confidence in Decision controls." },
+      detail: entry.confidence === undefined ? "Not recorded" : `Human assessment: ${entry.confidence}%`, manualGate: "Save your human confidence in Decide. An unset value is not a judgment." },
     { id: "decision", label: "Decision", done: entry.decision !== null, actionLabel: "Record a human decision",
-      detail: entry.decision ? `${decisions.get(entry.decision.state)}: ${entry.decision.rationale}` : "No disposition recorded.", manualGate: "Enter your reasoning and choose a disposition in Decision controls." },
+      detail: entry.decision ? `${decisions.get(entry.decision.state)}: ${entry.decision.rationale}` : "No disposition recorded.", manualGate: "Choose a disposition, add your reasoning, and record the decision in Decide." },
     { id: "outcome", label: "Revisit plan", done: saved("outcome"), actionLabel: "Prepare revisit plan",
       detail: saved("outcome") ? `Revisit on ${review.followUpDate}: ${review.disconfirmingTest} No realized outcome recorded.` : "Plan a follow-up; this does not measure a return." },
     { id: "report", label: "Report", done: saved("report"), actionLabel: "Export local report",
@@ -50,7 +54,7 @@ function text(value, max, required = false) {
 function record(item) {
   if (!item || typeof item !== "object" || !item.input ||
       typeof item.id !== "string" || !/^[a-f0-9-]{36}$/i.test(item.id) ||
-      typeof item.createdAt !== "string" || !Number.isFinite(Date.parse(item.createdAt))) {
+      typeof item.createdAt !== "string" || !Number.isFinite(revisitDate(item.createdAt).getTime())) {
     throw new Error("Invalid review record.");
   }
   const { input, decision } = item;
@@ -81,7 +85,12 @@ function record(item) {
 
 export function decode(raw) {
   if (new Blob([raw]).size > maxBytes) throw new Error("Journal exceeds the 2 MiB limit.");
-  const parsed = JSON.parse(raw);
+  let parsed;
+  try { parsed = JSON.parse(raw); }
+  catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    throw new Error("Invalid journal JSON. Keep the original data and restore an intact backup in a separate browser profile.", { cause: error });
+  }
   if (parsed?.format !== format || !Array.isArray(parsed.reviews)) {
     throw new Error("Expected an Ambrosia Lite v1 journal.");
   }
@@ -111,10 +120,38 @@ export function journalDiagnostics(storage) {
   };
 }
 
-export function updateJournal(storage, change) {
-  const next = change(readJournal(storage));
+function writeJournal(storage, next) {
   storage.setItem(storageKey, encode(next));
   return next;
+}
+
+export function updateJournal(storage, change) {
+  return writeJournal(storage, change(readJournal(storage)));
+}
+
+export function requireCurrentEntry(current, expected) {
+  const existing = current.find(item => item.id === expected.id);
+  if (!existing || JSON.stringify(existing) !== JSON.stringify(record(expected))) {
+    throw new Error("This review changed. Reload the saved packet before continuing.");
+  }
+  return existing;
+}
+
+export function updateJournalEntry(storage, expected, patch) {
+  const keys = Object.keys(patch ?? {});
+  const [key] = keys;
+  if (keys.length !== 1 || !["checkpoint", "confidence", "decision"].includes(key) || patch[key] == null) {
+    throw new Error("Unsupported journal update.");
+  }
+  const current = readJournal(storage);
+  const existing = requireCurrentEntry(current, expected);
+  const updated = record({ ...existing, ...patch });
+  if (JSON.stringify(existing) === JSON.stringify(updated)) return existing;
+  if (key !== "checkpoint" && ["outcome", "report"].includes(existing.checkpoint)) {
+    updated.checkpoint = "risk";
+  }
+  writeJournal(storage, current.map(item => item === existing ? updated : item));
+  return updated;
 }
 
 export function merge(current, imported) {

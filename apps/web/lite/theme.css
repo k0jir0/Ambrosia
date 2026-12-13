@@ -7,3 +7,13 @@
 .lite-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
 .lite-backup { margin-top: 1.25rem; }
 .lite-error { color: #ffb6ad; }
+.journal-review { overflow-wrap: anywhere; }
+.journal-review :is(input, textarea, button, fieldset) { max-width: 100%; }
+.journal-review :focus { scroll-margin-block: 5.5rem; }
+@media (max-width: 1023px) and (min-height: 481px) {
+  html:has(.journal-review) { scroll-padding-bottom: 5rem; }
+}
+@media (max-width: 1023px) and (max-height: 480px) {
+  html:has(.journal-review) nav.fixed { position: static; }
+  .journal-review :focus { scroll-margin-block: .5rem; }
+}

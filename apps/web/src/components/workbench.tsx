@@ -79,11 +79,13 @@ import type {
   TradeReview
 } from "@/lib/types";
 import { Badge, Panel, cn } from "./ui";
+import { JournalReview, type JournalWorkbench } from "./journal-review";
 
 type ActionResult = "ok" | "queued" | "blocked" | "fallback" | "skipped";
+type PacketStep = "market" | "agents" | "risk" | "confidence";
 type ReportGenerationResult = { result: ActionResult; report: ReportArtifact | null };
 type RunbookStepId = "intake" | "market" | "agents" | "risk" | "confidence" | "decision" | "outcome" | "report";
-type RunbookStatus = "idle" | "running" | "manual_required" | "complete" | "failed";
+type RunbookStatus = "idle" | "running" | "queued" | "blocked" | "manual_required" | "complete" | "failed";
 type RunbookStepResult = ActionResult | "manual_required";
 
 type LiveMarketData = {
@@ -111,11 +113,9 @@ type RunbookStep = {
   actionLabel: string;
   endpoint: string;
   artifact: string;
-  auditEvents: string[];
   latestAudit: AuditEvent | null;
   manualGate?: string;
 };
-type CheckpointCard = Pick<RunbookStep, "id" | "label" | "done" | "detail" | "actionLabel" | "manualGate">;
 
 type WorkflowStage = {
   status: ReviewStatus;
@@ -179,35 +179,69 @@ function actionableApiError(error: unknown): string {
   return error instanceof Error ? error.message : "Unknown request failure";
 }
 
-type JournalWorkbench = {
-  review: TradeReview;
-  reviews: TradeReview[];
-  rationale: string;
-  hasConfidence: boolean;
-  steps: CheckpointCard[];
-  message: string;
-  onRun: (guided: boolean, exportReport: () => void) => void;
-  onSelectReview: (id: string) => void;
-  onDecision: (state: DecisionState, rationale?: string) => void;
-  onConfidenceChange: (confidence: number) => void;
-};
+class PacketMismatchError extends Error {}
 
-function ServerControls({ local, children }: { local: boolean; children: React.ReactNode }) {
-  return local ? <fieldset disabled className="contents" aria-label="Requires the full-stack service">{children}</fieldset> : <>{children}</>;
+function isAdmitted(operation: AgentOperation) {
+  return operation.state === "completed" && Boolean(operation.resultPacketVersion) &&
+    ["auto_admitted", "human_admitted", "corrected_and_admitted"].includes(operation.admissionState ?? "");
+}
+
+function packetEvidence(step: PacketStep, packet: DecisionPacket | null, operation: AgentOperation | null): ActionResult {
+  if (!packet) return "skipped";
+  switch (step) {
+    case "market":
+      if (!packet.marketSnapshot) return "skipped";
+      if (packet.provenance?.some(item => item.sourceType === "market" && item.stale)) return "blocked";
+      return packet.marketSnapshot.dataSourceConfidence === "live" ? "ok" : "fallback";
+    case "agents": {
+      const provider = packet.providerInfo;
+      const outputs = packet.agentOutputs ? Object.values(packet.agentOutputs).filter(Boolean) : [];
+      if (!provider || !outputs.length) return "skipped";
+      if (provider.fallbackUsed || outputs.some(output => output?.fallbackUsed)) return "fallback";
+      if (outputs.some(output => output?.verificationStatus === "human_review")) return "blocked";
+      if (provider.type === "ollama" && (!operation || !isAdmitted(operation) ||
+          operation.id !== provider.operationId || operation.packetId !== packet.id)) return "blocked";
+      return "ok";
+    }
+    case "risk": {
+      const gate = packet.riskGateResult;
+      if (!packet.riskMonitor) return "skipped";
+      if (packet.riskMonitor.status === "alert" || gate?.status === "blocked" || gate?.status === "insufficient_data" ||
+          (gate?.packetVersion != null && gate.packetVersion !== packet.packetVersion)) return "blocked";
+      return packet.riskMonitor.status === "safe" || packet.riskMonitor.status === "monitoring" ? "ok" : "skipped";
+    }
+    case "confidence": {
+      const score = packet.confidenceBreakdown?.overallConfidence;
+      return score != null && Number.isFinite(score) && score >= 0 && score <= 100 ? "ok" : "skipped";
+    }
+  }
+}
+
+function verifiedReport(report: ReportArtifact | null, packet: DecisionPacket | null) {
+  return Boolean(report && packet && report.packetId === packet.id && report.packetVersion != null && report.packetVersion === packet.packetVersion &&
+    report.ticker === packet.ticker && report.dataMode === "live" && report.reportValidationStatus === "passed");
 }
 
 export function Workbench({ initialReviewId, journal }: { initialReviewId?: string; journal?: JournalWorkbench } = {}) {
-  const local = journal !== undefined;
+  if (journal) {
+    return <JournalReview journal={journal}
+      downloadReport={draft => downloadReportArtifact(buildLocalReportArtifact(journal.review, null, {
+        rationale: journal.rationale, hasConfidence: journal.hasConfidence,
+        pending: draft ? journal.steps.filter(step => !step.done) : []
+      }))} />;
+  }
+  return <AccountWorkbench key={initialReviewId} initialReviewId={initialReviewId} />;
+}
+
+function AccountWorkbench({ initialReviewId }: { initialReviewId?: string }) {
   const governedReportExportEnabled = isFeatureEnabled("review-export");
-  const [accountReviews, setReviews] = useState<TradeReview[]>(() => local ? [] : mergeReviews(getLocalReviews(), sampleReviews));
-  const reviews = journal?.reviews ?? accountReviews;
+  const [reviews, setReviews] = useState<TradeReview[]>(() => mergeReviews(getLocalReviews(), sampleReviews));
   const [packetIdsByReviewId, setPacketIdsByReviewId] = useState<Record<string, string>>({});
   const [activeId, setActiveId] = useState(() => {
-    if (journal) return journal.review.id;
     const initialReviews = mergeReviews(getLocalReviews(), sampleReviews);
     return initialReviewId && initialReviews.some((review) => review.id === initialReviewId) ? initialReviewId : initialReviews[0]?.id ?? "";
   });
-  const [activeAction, setActiveAction] = useState<string | null>(null);
+  const [currentAction, setActiveAction] = useState<string | null>(null);
   const [activeAlphaLink, setActiveAlphaLink] = useState<ReviewAlphaLink | null>(null);
   const [researchReferences, setResearchReferences] = useState<ResearchObjectReference[]>([]);
   const [activeAlphaDecay, setActiveAlphaDecay] = useState<AlphaDecaySnapshot | null>(null);
@@ -216,7 +250,7 @@ export function Workbench({ initialReviewId, journal }: { initialReviewId?: stri
   const [activePacketData, setActivePacketData] = useState<DecisionPacket | null>(null);
   const [reportArtifact, setReportArtifact] = useState<ReportArtifact | null>(null);
   const [reportDiff, setReportDiff] = useState<ReportDiff | null>(null);
-  const [providerMode, setProviderMode] = useState<ProviderMode>(local ? "deterministic" : "hybrid");
+  const [providerMode, setProviderMode] = useState<ProviderMode>("hybrid");
   const [ollamaModelPolicies, setOllamaModelPolicies] = useState<OllamaModelPolicy[]>([]);
   const [selectedOllamaDigest, setSelectedOllamaDigest] = useState("");
   const [ollamaWorkerReadiness, setOllamaWorkerReadiness] = useState<OllamaWorkerReadiness | null>(null);
@@ -225,12 +259,13 @@ export function Workbench({ initialReviewId, journal }: { initialReviewId?: stri
   const [runbookState, setRunbookState] = useState<RunbookRunState>({
     status: "idle",
     currentStepId: null,
-    message: local ? "Browser journal: inspect deterministic prompts and record your decision. Live providers and server actions are unavailable." : "Ready to run the next checkpoint."
+    message: "Ready to run the next checkpoint."
   });
-  const activeReview = journal?.review ?? reviews.find((review) => review.id === activeId) ?? reviews[0];
+  const activeReview = reviews.find((review) => review.id === activeId) ?? reviews[0];
+  const activePacketId = packetIdsByReviewId[activeId] ?? (activeId ? `pkt-${activeId}` : "");
+  const activeAction = currentAction ?? (runbookState.status === "queued" ? "Waiting for Agents" : null);
 
   useEffect(() => {
-    if (local) return;
     let cancelled = false;
     Promise.all([getProviderStatus(), getDeploymentCapabilities()])
       .then(([status]) => {
@@ -252,10 +287,10 @@ export function Workbench({ initialReviewId, journal }: { initialReviewId?: stri
         }
       });
     return () => { cancelled = true; };
-  }, [local]);
+  }, []);
 
   useEffect(() => {
-    if (local || !selectedOllamaDigest) return;
+    if (!selectedOllamaDigest) return;
     let cancelled = false;
     getProviderStatus(selectedOllamaDigest)
       .then((status) => {
@@ -265,10 +300,9 @@ export function Workbench({ initialReviewId, journal }: { initialReviewId?: stri
         if (!cancelled) setOllamaWorkerReadiness(null);
       });
     return () => { cancelled = true; };
-  }, [local, selectedOllamaDigest]);
+  }, [selectedOllamaDigest]);
 
   useEffect(() => {
-    if (local) return;
     let cancelled = false;
     loadReviewArchive()
       .then(async ({ reviews: archiveReviews }) => {
@@ -291,10 +325,9 @@ export function Workbench({ initialReviewId, journal }: { initialReviewId?: stri
     return () => {
       cancelled = true;
     };
-  }, [initialReviewId, local]);
+  }, [initialReviewId]);
 
   useEffect(() => {
-    if (local) return;
     let cancelled = false;
     setLiveMarketData(null);
     setActivePacketData(null);
@@ -327,75 +360,95 @@ export function Workbench({ initialReviewId, journal }: { initialReviewId?: stri
     return () => {
       cancelled = true;
     };
-  }, [activeId, local]);
+  }, [activeId]);
 
   useEffect(() => {
-    if (local) return;
-    const packetId = packetIdsByReviewId[activeId] ?? (activeId ? `pkt-${activeId}` : "");
-    if (!packetId) return;
-    const savedId = window.localStorage.getItem(`ambrosia:ollama-operation:${packetId}`);
+    if (!activePacketId) return;
+    const savedId = window.localStorage.getItem(`ambrosia:ollama-operation:${activePacketId}`);
     if (!savedId) return;
-    getAgentOperation(savedId).then(setAgentOperation).catch(() => {
-      window.localStorage.removeItem(`ambrosia:ollama-operation:${packetId}`);
+    let cancelled = false;
+    getAgentOperation(savedId).then(operation => {
+      if (cancelled) return;
+      if (operation.id !== savedId || operation.packetId !== activePacketId) throw new Error("Saved operation belongs to a different packet.");
+      setAgentOperation(operation);
+    }).catch(error => {
+      if (!cancelled) setActionFeedback({ tone: "warn", message: `Cannot resume operation: ${actionableApiError(error)}` });
     });
-  }, [activeId, local, packetIdsByReviewId]);
+    return () => { cancelled = true; };
+  }, [activePacketId]);
 
   useEffect(() => {
-    if (!agentOperation || TERMINAL_AGENT_OPERATION_STATES.has(agentOperation.state)) return;
+    if (!agentOperation || agentOperation.packetId !== activePacketId) return;
     let cancelled = false;
     let delay = 1000;
     let timer: number;
+    const stop = (message: string, status: "failed" | "manual_required" | "complete") => {
+      setRunbookState({ status, currentStepId: "agents", message, completedAt: new Date().toISOString() });
+      setActionFeedback(null);
+    };
+    if (TERMINAL_AGENT_OPERATION_STATES.has(agentOperation.state)) {
+      const { state, admissionState, resultPacketVersion } = agentOperation;
+      if (state === "completed" && admissionState === "awaiting_human_review") {
+        stop("Ollama inference completed; inspect and admit or reject the governed proposal.", "manual_required");
+      } else if (!isAdmitted(agentOperation)) {
+        stop(`Ollama operation ${admissionState ?? state}. No admitted evidence is available. Review the operation before retrying.`, "failed");
+      } else {
+        getPacket(activePacketId).then(packet => {
+          if (cancelled) return;
+          if (packet.id !== activePacketId || packet.packetVersion !== resultPacketVersion ||
+              packet.providerInfo?.operationId !== agentOperation.id || packetEvidence("agents", packet, agentOperation) !== "ok") {
+            stop("Ollama evidence does not match this packet version. Refresh the review before retrying.", "failed");
+            return;
+          }
+          syncReviewFromPacket(activeId, packet);
+          stop(`Ollama proposal admitted to packet v${resultPacketVersion}. Resume with the next checkpoint.`, "complete");
+        }).catch(error => {
+          if (!cancelled) stop(`Cannot confirm admission: ${actionableApiError(error)}`, "failed");
+        });
+      }
+      return () => { cancelled = true; };
+    }
+    setRunbookState({ status: "queued", currentStepId: "agents", message: "Waiting for inference and admission evidence. Review progress under Provider provenance." });
     const poll = async () => {
       try {
         const current = await getAgentOperation(agentOperation.id);
         if (cancelled) return;
-        setAgentOperation(current);
-        if (current.state === "completed") {
-          if (current.proposalId) {
-            const proposal = await getAgentOperationProposal(current.id);
-            if (!cancelled) setAgentProposal(proposal);
-          }
-          const packet = await getPacket(current.packetId);
-          if (!cancelled) syncReviewFromPacket(activeId, packet);
-          if (!cancelled && current.admissionState === "awaiting_human_review") {
-            setRunbookState({
-              status: "manual_required",
-              currentStepId: "agents",
-              message: "Ollama inference completed; inspect and admit or reject the governed proposal.",
-              completedAt: new Date().toISOString()
-            });
-          } else if (!cancelled && current.resultPacketVersion) {
-            setRunbookState({
-              status: "complete",
-              currentStepId: "agents",
-              message: `Ollama proposal admitted to packet v${current.resultPacketVersion}.`,
-              completedAt: new Date().toISOString()
-            });
-          }
+        if (current.id !== agentOperation.id || current.packetId !== activePacketId) {
+          stop("The operation response belongs to a different packet or job. Reopen this review.", "failed");
           return;
         }
+        setAgentOperation(current);
         if (!TERMINAL_AGENT_OPERATION_STATES.has(current.state)) {
           delay = Math.min(10000, Math.round(delay * 1.5));
           timer = window.setTimeout(poll, delay);
         }
-      } catch {
-        if (!cancelled) timer = window.setTimeout(poll, Math.min(10000, delay * 2));
+      } catch (error) {
+        if (cancelled) return;
+        setRunbookState({ status: "queued", currentStepId: "agents", message: `Unable to confirm job status; retrying. ${actionableApiError(error)}` });
+        timer = window.setTimeout(poll, Math.min(10000, delay * 2));
       }
     };
     timer = window.setTimeout(poll, delay);
     return () => { cancelled = true; window.clearTimeout(timer); };
   // Poll identity/state are the intentional restart boundaries; syncReviewFromPacket is render-local.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [agentOperation?.id, agentOperation?.state, activeId]);
+  }, [agentOperation?.id, agentOperation?.state, agentOperation?.admissionState, agentOperation?.resultPacketVersion, activeId, activePacketId]);
 
   useEffect(() => {
-    if (!agentOperation?.proposalId) return;
+    setAgentProposal(null);
+    if (!agentOperation?.proposalId || agentOperation.packetId !== activePacketId) return;
     let cancelled = false;
     getAgentOperationProposal(agentOperation.id)
-      .then((proposal) => { if (!cancelled) setAgentProposal(proposal); })
-      .catch(() => { if (!cancelled) setAgentProposal(null); });
+      .then(proposal => {
+        if (cancelled) return;
+        if (proposal.packetId !== activePacketId || proposal.id !== agentOperation.proposalId || proposal.operationId !== agentOperation.id) {
+          throw new Error("Proposal does not match this packet and operation.");
+        }
+        setAgentProposal(proposal);
+      })
+      .catch(error => { if (!cancelled) setActionFeedback({ tone: "warn", message: `Cannot load proposal: ${actionableApiError(error)}` }); });
     return () => { cancelled = true; };
-  }, [agentOperation?.id, agentOperation?.proposalId, agentOperation?.admissionState]);
+  }, [agentOperation?.id, agentOperation?.proposalId, agentOperation?.admissionState, agentOperation?.packetId, activePacketId]);
 
   useEffect(() => {
     if (!initialReviewId) return;
@@ -405,7 +458,6 @@ export function Workbench({ initialReviewId, journal }: { initialReviewId?: stri
   }, [initialReviewId, reviews]);
 
   useEffect(() => {
-    if (local) return;
     const signalId = activeAlphaLink?.signalId;
     const apiBaseUrl = getApiBaseUrl();
     if (!signalId || !apiBaseUrl) {
@@ -434,7 +486,7 @@ export function Workbench({ initialReviewId, journal }: { initialReviewId?: stri
     return () => {
       cancelled = true;
     };
-  }, [activeAlphaLink, local]);
+  }, [activeAlphaLink]);
 
   const recentReviews = useMemo(() => reviews.slice(0, 4), [reviews]);
 
@@ -723,8 +775,12 @@ export function Workbench({ initialReviewId, journal }: { initialReviewId?: stri
       const result = await action();
       if (result === "ok") {
         setActionFeedback({ tone: "good", message: `${label} completed. The workflow trace was updated.` });
+      } else if (result === "queued") {
+        setActionFeedback({ tone: "neutral", message: `${label} is queued. Wait for inference and proposal admission.` });
+      } else if (result === "blocked") {
+        setActionFeedback({ tone: "warn", message: `${label} blocked. Review the provider, data and risk evidence before retrying.` });
       } else if (result === "fallback") {
-        setActionFeedback({ tone: "warn", message: `${label} could not reach every API path, so the review stayed in fallback-safe mode.` });
+        setActionFeedback({ tone: "warn", message: `${label} returned fallback or demo data, or its API was unavailable. No verified completion.` });
       } else {
         setActionFeedback({ tone: "warn", message: `${label} skipped because required packet context was missing.` });
       }
@@ -738,8 +794,16 @@ export function Workbench({ initialReviewId, journal }: { initialReviewId?: stri
     }
   }
 
-  function syncReviewFromPacket(reviewId: string, packet: DecisionPacket) {
+  function syncReviewFromPacket(reviewId: string, packet: DecisionPacket, previous = activePacketData) {
+    if (packet.id !== activePacketId || packet.ticker !== activeReview.ticker) {
+      throw new PacketMismatchError("The response belongs to a different packet or instrument. Reopen the review.");
+    }
+    if (previous?.packetVersion != null && (packet.packetVersion == null || packet.packetVersion < previous.packetVersion)) {
+      throw new PacketMismatchError("A stale packet version was returned. Reopen the review.");
+    }
     setActivePacketData(packet);
+    setReportArtifact(null);
+    setReportDiff(null);
     updateReview(reviewId, (review) => ({
       ...review,
       confidence: packet.confidence,
@@ -748,6 +812,13 @@ export function Workbench({ initialReviewId, journal }: { initialReviewId?: stri
       followUpDate: packet.followUpDate,
       audit: packet.audit
     }));
+  }
+
+  function applyPacketStep(step: PacketStep, reviewId: string, previous: DecisionPacket, packet: DecisionPacket) {
+    syncReviewFromPacket(reviewId, packet, previous);
+    const result = packetEvidence(step, packet, agentOperation);
+    if (result !== "ok") appendAuditEvent(`${step}.${result}`, `${step} returned ${result} evidence for ${packet.id}.`);
+    return result;
   }
 
   function buildPacketShell(review: TradeReview): DecisionPacket {
@@ -833,9 +904,9 @@ export function Workbench({ initialReviewId, journal }: { initialReviewId?: stri
     }
 
     try {
-      const { reviewId, packetId } = await ensurePacketForReview(activeReview);
+      const { reviewId, packetId, packet: previous } = await ensurePacketForReview(activeReview);
       const packet = await refreshPacketMetrics(packetId);
-      syncReviewFromPacket(reviewId, packet);
+      const result = applyPacketStep("market", reviewId, previous, packet);
       setLiveMarketData({
         snapshot: packet.marketSnapshot ?? null,
         technicals: packet.technicals ?? null,
@@ -843,9 +914,10 @@ export function Workbench({ initialReviewId, journal }: { initialReviewId?: stri
         ticker: activeReview.ticker,
         fetchedAt: new Date().toISOString()
       });
-      appendAuditEvent("metrics.refresh", `Packet metrics refreshed for ${activeReview.ticker} via ${packetId}.`);
-      return "ok";
-    } catch {
+      if (result === "ok") appendAuditEvent("metrics.refresh", `Packet metrics refreshed for ${activeReview.ticker} via ${packetId}.`);
+      return result;
+    } catch (error) {
+      if (error instanceof PacketMismatchError) throw error;
       appendAuditEvent("metrics.refresh.fallback", `Metrics refresh API unavailable for ${activeReview.ticker}; local workflow remains active.`);
       return "fallback";
     }
@@ -878,15 +950,17 @@ export function Workbench({ initialReviewId, journal }: { initialReviewId?: stri
       return "skipped";
     }
     try {
-      const { reviewId, packetId } = await ensurePacketForReview(activeReview);
+      const { reviewId, packetId, packet: previous } = await ensurePacketForReview(activeReview);
       const packet = await evaluatePacketRisk(packetId, {
         activePositionSize: 250000,
         maxDrawdownThreshold: 0.12
       });
-      syncReviewFromPacket(reviewId, packet);
+      const result = applyPacketStep("risk", reviewId, previous, packet);
+      if (result !== "ok") return result;
       appendAuditEvent("risk.evaluate", `Risk evaluated for ${activeReview.ticker}: status ${packet.riskMonitor?.status ?? "unknown"}.`);
       return "ok";
-    } catch {
+    } catch (error) {
+      if (error instanceof PacketMismatchError) throw error;
       appendAuditEvent("risk.evaluate.fallback", "Risk evaluation endpoint unavailable; local advisory workflow remains active.");
       return "fallback";
     }
@@ -899,11 +973,11 @@ export function Workbench({ initialReviewId, journal }: { initialReviewId?: stri
     }
 
     try {
-      const { reviewId, packetId } = await ensurePacketForReview(activeReview);
+      const { reviewId, packetId, packet: previous } = await ensurePacketForReview(activeReview);
       if (providerMode === "ollama") {
         if (agentOperation && !TERMINAL_AGENT_OPERATION_STATES.has(agentOperation.state)) return "queued";
-        if (!selectedOllamaDigest) throw new Error("No approved active Ollama model policy is available");
-        if (!ollamaWorkerReadiness?.ready) {
+        if (agentOperation?.admissionState === "awaiting_human_review") return "blocked";
+        if (!selectedOllamaDigest || !ollamaWorkerReadiness?.ready) {
           const reason = ollamaWorkerReadiness?.reasonCode ?? "worker_offline";
           appendAuditEvent("agents.run.blocked", `Ollama review blocked: ${reason}.`);
           setActionFeedback({ tone: "warn", message: `Ollama review blocked: ${reason.replaceAll("_", " ")}. Start a compatible preflighted worker and retry.` });
@@ -911,19 +985,24 @@ export function Workbench({ initialReviewId, journal }: { initialReviewId?: stri
         }
         const operation = await createAgentOperation(
           packetId,
-          `${reviewId}:${packetId}:ollama:${selectedOllamaDigest}`,
+          `${reviewId}:${packetId}:${previous.packetVersion}:ollama:${selectedOllamaDigest}`,
           selectedOllamaDigest
         );
+        if (operation.packetId !== packetId || operation.expectedPacketVersion !== previous.packetVersion) {
+          throw new PacketMismatchError("The queued operation does not match this packet version. Reopen the review.");
+        }
         setAgentOperation(operation);
         window.localStorage.setItem(`ambrosia:ollama-operation:${packetId}`, operation.id);
         appendAuditEvent("agents.run.queued", `Ollama review queued as ${operation.id}.`);
         return "queued";
       }
       const packet = await runPacketAgents(packetId, providerMode);
-      syncReviewFromPacket(reviewId, packet);
+      const result = applyPacketStep("agents", reviewId, previous, packet);
+      if (result !== "ok") return result;
       appendAuditEvent("agents.run", `Agent swarm completed for ${activeReview.ticker} using ${packet.providerInfo?.name ?? "unknown provider"}.`);
       return "ok";
     } catch (error) {
+      if (error instanceof PacketMismatchError) throw error;
       const detail = actionableApiError(error);
       appendAuditEvent("agents.run.unavailable", `${detail}; keeping local workflow state without silent fallback.`);
       return "fallback";
@@ -957,17 +1036,6 @@ export function Workbench({ initialReviewId, journal }: { initialReviewId?: stri
     if (!agentOperation) return;
     const operation = await admitAgentOperationProposal(agentOperation.id, body);
     setAgentOperation(operation);
-    setAgentProposal(await getAgentOperationProposal(operation.id));
-    if (operation.resultPacketVersion) {
-      const packet = await getPacket(operation.packetId);
-      syncReviewFromPacket(activeId, packet);
-      setRunbookState({
-        status: "complete",
-        currentStepId: "agents",
-        message: `Reviewed proposal committed to packet v${operation.resultPacketVersion}.`,
-        completedAt: new Date().toISOString()
-      });
-    }
   }
 
   async function rollbackOllamaProposal(rationale: string) {
@@ -978,11 +1046,8 @@ export function Workbench({ initialReviewId, journal }: { initialReviewId?: stri
       rationale
     );
     setAgentOperation(operation);
-    setAgentProposal(await getAgentOperationProposal(operation.id));
     const packet = await getPacket(operation.packetId);
     syncReviewFromPacket(activeId, packet);
-    setReportArtifact(null);
-    setReportDiff(null);
   }
 
   async function deriveConfidenceFromMarket(): Promise<ActionResult> {
@@ -1000,17 +1065,19 @@ export function Workbench({ initialReviewId, journal }: { initialReviewId?: stri
       const sentiment = sentimentResult.status === "fulfilled" ? sentimentResult.value : null;
       const technicals = technicalsResult.status === "fulfilled" ? technicalsResult.value : null;
       const snapshot = snapshotResult.status === "fulfilled" ? snapshotResult.value : null;
-      const { reviewId, packetId } = await ensurePacketForReview(activeReview);
+      const { reviewId, packetId, packet: previous } = await ensurePacketForReview(activeReview);
       const packet = await derivePacketConfidence(packetId, {
         technicalScore: technicals?.rsi !== null && technicals?.rsi !== undefined ? Math.round(technicals.rsi) : 66,
         sentimentScore: sentiment ? Math.round(sentiment.overallScore) : 50,
         blockers: sentiment?.sentiment === "bearish" ? ["Sentiment regime still bearish"] : []
       });
-      syncReviewFromPacket(reviewId, packet);
+      const result = applyPacketStep("confidence", reviewId, previous, packet);
+      if (result !== "ok") return result;
       setLiveMarketData({ snapshot, technicals, sentiment, ticker: activeReview.ticker, fetchedAt: new Date().toISOString() });
       appendAuditEvent("confidence.derive", `Technicals reviewed and confidence derived for ${activeReview.ticker}: ${packet.confidence}%.`);
       return "ok";
-    } catch {
+    } catch (error) {
+      if (error instanceof PacketMismatchError) throw error;
       appendAuditEvent("confidence.derive.fallback", "Technicals inspection endpoint unavailable; keeping deterministic local view.");
       return "fallback";
     }
@@ -1119,16 +1186,31 @@ export function Workbench({ initialReviewId, journal }: { initialReviewId?: stri
       appendAuditEvent("report.generate.skipped", "Report generation skipped because no active review is selected.");
       return { result: "skipped", report: null };
     }
-    if (providerMode === "ollama" && agentOperation?.state !== "completed") {
+    if (providerMode === "ollama" && (!agentOperation || !isAdmitted(agentOperation) ||
+        agentOperation.id !== activePacketData?.providerInfo?.operationId)) {
       appendAuditEvent("report.generate.blocked", "Verified report blocked until the Ollama operation commits.");
-      return { result: "skipped", report: null };
+      return { result: "blocked", report: null };
     }
 
     let packetForFallback = activePacketData;
     try {
       const { reviewId, packetId, packet } = await ensurePacketForReview(activeReview);
       packetForFallback = packet;
-      const report = await generatePacketReport(packetId);
+      const report = await generatePacketReport(packetId, packet.packetVersion);
+      if (report.ticker !== activeReview.ticker) throw new PacketMismatchError("Report belongs to a different instrument.");
+      let refreshedPacket: DecisionPacket | null = null;
+      try {
+        refreshedPacket = await getPacket(packetId);
+      } catch (error) {
+        appendAuditEvent("report.refresh.unavailable", `Could not confirm the current packet after generation: ${actionableApiError(error)}`);
+      }
+      if (refreshedPacket) {
+        syncReviewFromPacket(reviewId, refreshedPacket, packet);
+        if (report.packetVersion !== refreshedPacket.packetVersion) {
+          throw new PacketMismatchError("Packet version changed while generating the report. Generate it again.");
+        }
+      }
+      if (!refreshedPacket) return { result: "blocked", report };
       setReportArtifact(report);
       if (agentOperation?.resultPacketVersion) {
         try {
@@ -1137,15 +1219,10 @@ export function Workbench({ initialReviewId, journal }: { initialReviewId?: stri
           setReportDiff(null);
         }
       }
-      try {
-        const refreshedPacket = await getPacket(packetId);
-        syncReviewFromPacket(reviewId, refreshedPacket);
-      } catch {
-        appendAuditEvent("report.generated", `Report artifact generated for ${activeReview.ticker}; packet refresh unavailable after export.`);
-      }
-      return { result: "ok", report };
+      return { result: verifiedReport(report, refreshedPacket) ? "ok" : "blocked", report };
     } catch (error) {
-      if (governedReportExportEnabled) throw error;
+      if (governedReportExportEnabled || error instanceof PacketMismatchError ||
+          (error instanceof ApiRequestError && error.code === "RESPONSE_CONTRACT_INVALID")) throw error;
       const fallbackReport = buildLocalReportArtifact(activeReview, packetForFallback);
       setReportArtifact(fallbackReport);
       appendAuditEvent("report.generate.fallback", "Report endpoint unavailable; exported a local Markdown artifact from current packet state.");
@@ -1207,22 +1284,28 @@ export function Workbench({ initialReviewId, journal }: { initialReviewId?: stri
       });
     } else if (result === "queued") {
       setRunbookState({
-        status: "running",
+        status: "queued",
         currentStepId: step.id,
         message: `${step.label} queued; waiting for inference and admission evidence.`,
         startedAt: new Date().toISOString()
       });
     } else {
+      const blockers: Partial<Record<RunbookStepId, string>> = {
+        market: "Market evidence is stale. Refresh the source and retry.",
+        agents: "Check the selected worker preflight and any pending proposal review.",
+        risk: "Review the monitor alert, missing inputs or stale risk gate before continuing.",
+        report: "Current admitted evidence and a verified report for this packet version are required."
+      };
       setRunbookState({
-        status: "failed",
+        status: result === "blocked" ? "blocked" : "failed",
         currentStepId: step.id,
-        message: `${step.label} did not produce completion evidence.`,
+        message: `${step.label} ${result}. No verified checkpoint was recorded.`,
         completedAt,
         error: result === "blocked"
-          ? "No active preflighted Ollama worker is compatible with the selected model policy."
+          ? blockers[step.id]
           : result === "fallback"
-            ? "API path or provider fell back before checkpoint evidence was created."
-            : "Required context was missing."
+            ? "The API is unavailable or supplied fallback or demo evidence. Check the source and retry."
+            : "Required evidence was missing. Check packet inputs and retry."
       });
     }
     return result;
@@ -1294,6 +1377,10 @@ export function Workbench({ initialReviewId, journal }: { initialReviewId?: stri
           setActionFeedback({ tone: "warn", message: step.manualGate ?? `${step.label} requires human action before the runbook can continue.` });
           return;
         }
+        if (result === "queued") {
+          setActionFeedback({ tone: "neutral", message: `${step.label} is queued. This checkpoint will complete only after proposal admission.` });
+          return;
+        }
         if (result !== "ok") {
           setActionFeedback({ tone: "warn", message: `Guided demo stopped at ${step.label}; no completion evidence was produced.` });
           return;
@@ -1324,18 +1411,6 @@ export function Workbench({ initialReviewId, journal }: { initialReviewId?: stri
   }
 
   async function exportCurrentReport() {
-    if (journal) {
-      const report = buildLocalReportArtifact(activeReview, null, journal);
-      downloadReportArtifact(report);
-      setActionFeedback({ tone: "good", message: "Local Markdown download requested. This is not a verified server report." });
-      return;
-    }
-    if (reportArtifact) {
-      downloadReportArtifact(reportArtifact);
-      setActionFeedback({ tone: "good", message: "Report export started." });
-      return;
-    }
-
     setActiveAction("Generate report");
     setActionFeedback({ tone: "neutral", message: "Generating report artifact for download..." });
     setRunbookState({
@@ -1346,13 +1421,17 @@ export function Workbench({ initialReviewId, journal }: { initialReviewId?: stri
     });
 
     try {
-      const { result, report } = await createRunbookReportArtifact();
+      const { result, report } = reportArtifact
+        ? { result: verifiedReport(reportArtifact, activePacketData) ? "ok" : "blocked", report: reportArtifact }
+        : await createRunbookReportArtifact();
       const completedAt = new Date().toISOString();
       if (report) {
         downloadReportArtifact(report);
-        const message = result === "ok" ? "Report generated by API and download started." : "Report exported from local fallback; API report endpoint was unavailable.";
+        const message = result === "ok" ? "Verified API report download requested."
+          : report.schemaVersion === "continuity-report.v1" ? "Report exported from local fallback; API report endpoint was unavailable. This is unverified."
+          : `Download requested. ${report.dataMode} report (${report.reportValidationStatus}); this is not a verified checkpoint.`;
         setRunbookState({
-          status: "complete",
+          status: result === "ok" ? "complete" : "blocked",
           currentStepId: "report",
           message,
           completedAt
@@ -1369,7 +1448,7 @@ export function Workbench({ initialReviewId, journal }: { initialReviewId?: stri
         currentStepId: "report",
         message: "Report export did not produce an artifact.",
         completedAt,
-        error: "Required review context was missing."
+        error: result === "blocked" ? "Wait for confirmed proposal admission on the current packet." : "Required review context was missing."
       });
       setActionFeedback({ tone: "warn", message: "Report export did not produce an artifact." });
     } catch (error) {
@@ -1387,8 +1466,8 @@ export function Workbench({ initialReviewId, journal }: { initialReviewId?: stri
   }
 
   const runbookSteps = useMemo(
-    () => buildRunbookSteps(activeReview, activePacketData, liveMarketData, reportArtifact),
-    [activeReview, activePacketData, liveMarketData, reportArtifact]
+    () => buildRunbookSteps(activeReview, activePacketData, agentOperation, reportArtifact),
+    [activeReview, activePacketData, agentOperation, reportArtifact]
   );
 
   const softPolicyReasons = useMemo(() => {
@@ -1420,8 +1499,8 @@ export function Workbench({ initialReviewId, journal }: { initialReviewId?: stri
   }, [activeAlphaLink?.signalId, activeAlphaLink?.signalVersion, activePacketData, activeReview.validation.status]);
 
   const integrationKpis = useMemo(() => {
-    const reviewLinks = local ? {} : listReviewAlphaLinks();
-    const writebacks = local ? {} : listAlphaWritebacks();
+    const reviewLinks = listReviewAlphaLinks();
+    const writebacks = listAlphaWritebacks();
     const linkedReviewCount = reviews.filter((review) => Boolean(reviewLinks[review.id])).length;
     const totalReviews = reviews.length;
     const linkedCoveragePct = totalReviews > 0 ? Math.round((linkedReviewCount / totalReviews) * 100) : 0;
@@ -1439,23 +1518,22 @@ export function Workbench({ initialReviewId, journal }: { initialReviewId?: stri
       objectWritebackCount,
       outcomeWritebackCount
     };
-  }, [local, reviews]);
+  }, [reviews]);
 
   return (
     <main className="min-h-screen pb-10 text-ink">
       <div className="mx-auto max-w-[1500px] space-y-4">
         <TopBar review={activeReview} />
         {activeAlphaLink ? <LinkedAlphaPanel link={activeAlphaLink} references={researchReferences} /> : null}
-        <IntegrationKpiPanel metrics={integrationKpis} local={local} />
+        <IntegrationKpiPanel metrics={integrationKpis} />
         {actionFeedback ? <FeedbackBanner feedback={actionFeedback} /> : null}
         <RunbookStrip
-          local={local}
           review={activeReview}
           packet={activePacketData}
-          steps={journal?.steps ?? runbookSteps}
+          steps={runbookSteps}
           reportArtifact={reportArtifact}
           reportDiff={reportDiff}
-          runbookState={journal?.message ? { status: "idle", currentStepId: null, message: journal.message } : runbookState}
+          runbookState={runbookState}
           activeAction={activeAction}
           governedReportExportEnabled={governedReportExportEnabled}
           providerMode={providerMode}
@@ -1463,15 +1541,15 @@ export function Workbench({ initialReviewId, journal }: { initialReviewId?: stri
           ollamaWorkerReadiness={ollamaWorkerReadiness}
           selectedOllamaDigest={selectedOllamaDigest}
           onProviderModeChange={setProviderMode}
-          onOllamaDigestChange={setSelectedOllamaDigest}
-          onRunNext={journal ? () => journal.onRun(false, () => downloadReportArtifact(buildLocalReportArtifact(activeReview, null, journal))) : runNextRunbookStep}
-          onRunGuided={journal ? () => journal.onRun(true, () => downloadReportArtifact(buildLocalReportArtifact(activeReview, null, journal))) : runGuidedDemo}
+          onOllamaDigestChange={digest => { setOllamaWorkerReadiness(null); setSelectedOllamaDigest(digest); }}
+          onRunNext={runNextRunbookStep}
+          onRunGuided={runGuidedDemo}
           onExportReport={exportCurrentReport}
         />
 
         <div className="grid gap-4 xl:grid-cols-[minmax(260px,0.9fr)_minmax(360px,1.35fr)_minmax(280px,0.85fr)]">
-          <ContextPanel review={activeReview} recentReviews={recentReviews} onSelectReview={journal?.onSelectReview ?? setActiveId} />
-          <ServerControls local={local}><AnalysisFeed
+          <ContextPanel review={activeReview} recentReviews={recentReviews} busy={Boolean(currentAction)} onSelectReview={setActiveId} />
+          <AnalysisFeed
             review={activeReview}
             packet={activePacketData}
             activeAction={activeAction}
@@ -1487,8 +1565,8 @@ export function Workbench({ initialReviewId, journal }: { initialReviewId?: stri
             onPrepareBacktest={() => runAction("Prepare backtest", prepareBacktest)}
             onDeriveConfidence={() => runAction("Derive confidence", deriveConfidenceFromMarket)}
             onRunSelectiveIntegration={() => runAction("Selective integration", runSelectiveIntegration)}
-          /></ServerControls>
-          <ServerControls local={local}><MarketAndRiskPanel
+          />
+          <MarketAndRiskPanel
             review={activeReview}
             packet={activePacketData}
             marketData={liveMarketData}
@@ -1496,21 +1574,19 @@ export function Workbench({ initialReviewId, journal }: { initialReviewId?: stri
             onRefresh={() => runAction("Refresh metrics", refreshMarketMetrics)}
             onEvaluateRisk={() => runAction("Evaluate risk", evaluateRisk)}
             onRecordOutcome={() => runAction("Record outcome", recordOutcomeForDecision)}
-          /></ServerControls>
+          />
         </div>
 
         <DecisionStrip
           review={activeReview}
           activeAction={activeAction}
-          onConfidenceChange={journal?.onConfidenceChange ?? updateConfidence}
-          hasConfidence={journal?.hasConfidence}
-          journalRationale={journal?.rationale}
-          onDecision={journal?.onDecision ?? ((decisionState, rationale) => updateDecision(decisionState, rationale, softPolicySuggestedDecision, pursueGateViolations))}
+          onConfidenceChange={updateConfidence}
+          onDecision={(decisionState, rationale) => updateDecision(decisionState, rationale, softPolicySuggestedDecision, pursueGateViolations)}
           suggestedDecision={softPolicySuggestedDecision}
           advisoryReasons={softPolicyReasons}
           pursueGateViolations={pursueGateViolations}
         />
-        <ServerControls local={local}><SignalDecisionProposalPanel
+        <SignalDecisionProposalPanel
           review={activeReview}
           link={activeAlphaLink}
           packet={activePacketData}
@@ -1518,7 +1594,7 @@ export function Workbench({ initialReviewId, journal }: { initialReviewId?: stri
           alphaDecay={activeAlphaDecay}
           pursueGateViolations={pursueGateViolations}
           onConfirm={confirmSignalDecisionProposal}
-        /></ServerControls>
+        />
       </div>
     </main>
   );
@@ -1791,9 +1867,8 @@ function LinkedAlphaPanel({ link, references }: { link: ReviewAlphaLink; referen
 }
 
 function IntegrationKpiPanel({
-  metrics, local
+  metrics
 }: {
-  local: boolean;
   metrics: {
     linkedCoveragePct: number;
     linkedReviewCount: number;
@@ -1812,7 +1887,7 @@ function IntegrationKpiPanel({
         <ContextMetric label="Decision overrides" value={String(metrics.decisionOverrideCount)} />
         <ContextMetric label="Objects with writeback" value={String(metrics.objectWritebackCount)} />
         <ContextMetric label="Outcome writebacks" value={String(metrics.outcomeWritebackCount)} />
-        <ContextMetric label="Governance mode" value={local ? "Local journal" : "linked"} />
+        <ContextMetric label="Governance mode" value="linked" />
       </div>
     </Panel>
   );
@@ -1836,7 +1911,6 @@ function FeedbackBanner({ feedback }: { feedback: { tone: "neutral" | "good" | "
 }
 
 function RunbookStrip({
-  local,
   review,
   packet,
   steps,
@@ -1855,10 +1929,9 @@ function RunbookStrip({
   onRunGuided,
   onExportReport
 }: {
-  local: boolean;
   review: TradeReview;
   packet: DecisionPacket | null;
-  steps: CheckpointCard[];
+  steps: RunbookStep[];
   reportArtifact: ReportArtifact | null;
   reportDiff: ReportDiff | null;
   runbookState: RunbookRunState;
@@ -1877,22 +1950,24 @@ function RunbookStrip({
   const nextStep = steps.find((step) => !step.done) ?? null;
   const currentStep = runbookState.currentStepId ? steps.find((step) => step.id === runbookState.currentStepId) ?? null : null;
   const latestAudit = review.audit.at(-1);
+  const waiting = runbookState.status === "queued";
+  const busy = Boolean(activeAction);
   const statusLabel =
-    runbookState.status === "running" && currentStep
+    waiting ? "Waiting for Agents" : runbookState.status === "running" && currentStep
       ? `Running ${currentStep.label}`
-      : runbookState.status === "manual_required" && currentStep
+      : runbookState.status === "manual_required" && currentStep && !currentStep.done
         ? `${currentStep.label} requires human action`
         : nextStep
           ? `Next: ${nextStep.actionLabel}`
           : "Complete";
-  const statusTone = runbookState.status === "failed" ? "warn" : runbookState.status === "complete" && !nextStep ? "good" : "info";
+  const statusTone = runbookState.status === "failed" || runbookState.status === "blocked" ? "warn" : runbookState.status === "complete" && !nextStep ? "good" : "info";
 
   return (
     <Panel className="p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="text-xs font-semibold uppercase tracking-wide text-teal">Demo runbook</p>
-          <p className="text-sm text-ink/70">Run one investment decision through visible proof checkpoints.</p>
+          <p className="text-sm text-ink/70">Next runs one checkpoint. Guided calls the configured services until a pause or human action. Both may update this packet and generate a report.</p>
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2">
           <Badge tone={statusTone}>{statusLabel}</Badge>
@@ -1901,7 +1976,7 @@ function RunbookStrip({
             <select
               aria-label="Provider mode"
               value={providerMode}
-              disabled={local || Boolean(activeAction)}
+              disabled={busy}
               onChange={(event) => onProviderModeChange(event.target.value as ProviderMode)}
               className="focus-ring rounded-md border border-line bg-fog px-2 py-1 text-xs font-semibold text-slate-200 disabled:cursor-not-allowed disabled:opacity-50"
             >
@@ -1918,7 +1993,7 @@ function RunbookStrip({
               <select
                 aria-label="Ollama model policy"
                 value={selectedOllamaDigest}
-                disabled={Boolean(activeAction) || ollamaModelPolicies.length === 0}
+                disabled={busy || ollamaModelPolicies.length === 0}
                 onChange={(event) => onOllamaDigestChange(event.target.value)}
                 className="focus-ring max-w-64 rounded-md border border-line bg-fog px-2 py-1 text-xs font-semibold text-slate-200 disabled:cursor-not-allowed disabled:opacity-50"
               >
@@ -1934,7 +2009,7 @@ function RunbookStrip({
           <button
             type="button"
             onClick={onRunNext}
-            disabled={Boolean(activeAction) || !nextStep || (providerMode === "ollama" && nextStep.id === "agents" && (!selectedOllamaDigest || !ollamaWorkerReadiness?.ready))}
+            disabled={busy || !nextStep || (providerMode === "ollama" && nextStep.id === "agents" && (!selectedOllamaDigest || !ollamaWorkerReadiness?.ready))}
             className="focus-ring rounded-md bg-teal px-3 py-2 text-xs font-semibold text-fog transition hover:bg-teal/90 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {activeAction === "Run next checkpoint" ? "Running..." : nextStep ? "Run next checkpoint" : "Runbook complete"}
@@ -1945,7 +2020,7 @@ function RunbookStrip({
           <button
             type="button"
             onClick={onRunGuided}
-            disabled={Boolean(activeAction) || !nextStep}
+            disabled={busy || !nextStep}
             className="focus-ring rounded-md border border-line bg-fog/70 px-3 py-2 text-xs font-semibold text-slate-200 transition hover:border-teal/50 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {activeAction === "Run guided demo" ? "Running..." : "Run guided demo"}
@@ -1954,7 +2029,7 @@ function RunbookStrip({
             <button
               type="button"
               onClick={onExportReport}
-              disabled={Boolean(activeAction)}
+              disabled={busy}
               className="focus-ring inline-flex items-center gap-1 rounded-md border border-line bg-fog/70 px-3 py-2 text-xs font-semibold text-slate-200 transition hover:border-teal/50 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Download className="h-3.5 w-3.5" />
@@ -1971,12 +2046,12 @@ function RunbookStrip({
       >
         <ProofMetric label="Runbook status" value={statusLabel} />
         <ProofMetric label="Provider path" value={packet?.providerInfo ? `${packet.providerInfo.name} / ${packet.providerInfo.type}` : providerMode} />
-        <ProofMetric label="Fallback" value={local ? "Offline by design" : packet?.providerInfo ? (packet.providerInfo.fallbackUsed ? "Fallback used" : "No runtime fallback") : "Pending provider evidence"} />
+        <ProofMetric label="Fallback" value={packet?.providerInfo ? (packet.providerInfo.fallbackUsed ? "Fallback used" : "No runtime fallback") : "Pending provider evidence"} />
         <ProofMetric label="Last audit" value={latestAudit ? latestAudit.eventType : "No audit event yet"} />
       </div>
 
-      {runbookState.message ? (
-        <p role="status" className={cn("mt-3 rounded-md border px-3 py-2 text-xs", runbookState.status === "failed" || runbookState.status === "manual_required" ? "border-amber/30 bg-amber/10 text-amber" : "border-line bg-paper text-slate-300")}>
+      {runbookState.message && !(currentStep?.done && runbookState.status === "manual_required") ? (
+        <p role="status" className={cn("mt-3 rounded-md border px-3 py-2 text-xs", statusTone === "warn" || runbookState.status === "manual_required" ? "border-amber/30 bg-amber/10 text-amber" : "border-line bg-paper text-slate-300")}>
           {runbookState.message}
           {runbookState.error ? ` ${runbookState.error}` : ""}
         </p>
@@ -2015,7 +2090,7 @@ function RunbookStepCard({
   activeAction,
   onExportReport
 }: {
-  step: CheckpointCard;
+  step: RunbookStep;
   index: number;
   displayStatus: { label: string; tone: "neutral" | "good" | "warn" | "info"; active: boolean };
   reportArtifact: ReportArtifact | null;
@@ -2036,6 +2111,12 @@ function RunbookStepCard({
         </div>
         <Badge tone={displayStatus.tone}>{displayStatus.label}</Badge>
       </div>
+      <details className="mt-2 break-words text-slate-300">
+        <summary className="focus-ring cursor-pointer py-1">Evidence</summary>
+        <p>Action: {step.endpoint}</p>
+        <p>Artifact: {step.artifact}</p>
+        <p>Last audit: {step.latestAudit ? `${step.latestAudit.eventType}: ${step.latestAudit.detail}` : "None recorded"}</p>
+      </details>
       {step.id === "report" ? (
         <div className="mt-3 border-t border-line pt-2">
           <button
@@ -2053,15 +2134,16 @@ function RunbookStepCard({
   );
 }
 
-function buildRunbookSteps(review: TradeReview, packet: DecisionPacket | null, marketData: LiveMarketData | null, reportArtifact: ReportArtifact | null): RunbookStep[] {
-  const hasAudit = (eventType: string) => review.audit.some((event) => event.eventType === eventType);
-  const marketDone = Boolean(packet?.marketSnapshot || marketData?.snapshot);
-  const agentsDone = Boolean(packet?.agentOutputs);
-  const riskDone = Boolean(packet?.riskMonitor);
-  const confidenceDone = Boolean(packet?.confidenceBreakdown);
-  const decisionDone = Boolean(review.decisionState);
-  const outcomeDone = hasAudit("outcome.recorded");
-  const reportDone = hasAudit("report.generated") || Boolean(reportArtifact);
+function buildRunbookSteps(review: TradeReview, packet: DecisionPacket | null, operation: AgentOperation | null, reportArtifact: ReportArtifact | null): RunbookStep[] {
+  const marketDone = packetEvidence("market", packet, operation) === "ok";
+  const agentsDone = packetEvidence("agents", packet, operation) === "ok";
+  const riskDone = packetEvidence("risk", packet, operation) === "ok";
+  const confidenceDone = packetEvidence("confidence", packet, operation) === "ok";
+  const stale = packet?.integrationStatus?.staleStages ?? [];
+  const decisionDone = Boolean(review.decisionState) && !stale.includes("human_decision");
+  const outcomeDone = decisionDone && !stale.includes("outcome_resolution") &&
+    getLatestAuditEvent(review.audit, ["decision.recorded", "outcome.recorded"])?.eventType === "outcome.recorded";
+  const reportDone = verifiedReport(reportArtifact, packet);
 
   return [
     {
@@ -2072,7 +2154,6 @@ function buildRunbookSteps(review: TradeReview, packet: DecisionPacket | null, m
       actionLabel: "Open review",
       endpoint: "buildPacketShell(...) / createPacket(...)",
       artifact: review.id,
-      auditEvents: ["review.created", "packet.created"],
       latestAudit: getLatestAuditEvent(review.audit, ["review.created", "packet.created"])
     },
     {
@@ -2082,9 +2163,8 @@ function buildRunbookSteps(review: TradeReview, packet: DecisionPacket | null, m
       detail: "Snapshot / technicals / sentiment",
       actionLabel: "Refresh market context",
       endpoint: "POST /packets/{packet_id}/metrics/refresh",
-      artifact: packet?.marketSnapshot?.timestamp ?? marketData?.fetchedAt ?? "Pending market snapshot",
-      auditEvents: ["metrics.refresh", "metrics.refresh.fallback"],
-      latestAudit: getLatestAuditEvent(review.audit, ["metrics.refresh", "metrics.refresh.fallback"])
+      artifact: packet?.marketSnapshot ? `${packet.marketSnapshot.dataSource} / ${packet.marketSnapshot.dataSourceConfidence} / ${packet.marketSnapshot.timestamp}` : "Pending market snapshot",
+      latestAudit: getLatestAuditEvent(review.audit, ["metrics.refreshed", "metrics.refresh", "metrics.refresh.fallback", "market.skipped", "market.fallback", "market.blocked"])
     },
     {
       id: "agents",
@@ -2092,10 +2172,10 @@ function buildRunbookSteps(review: TradeReview, packet: DecisionPacket | null, m
       done: agentsDone,
       detail: "Specialists + PM synthesis",
       actionLabel: "Run agent swarm",
-      endpoint: "POST /packets/{packet_id}/agents/run",
+      endpoint: operation ? "POST /packets/{packet_id}/agent-operations" : "POST /packets/{packet_id}/agents/run",
       artifact: packet?.agentOutputs ? `${Object.values(packet.agentOutputs).filter(Boolean).length}/${expectedAgentRoles.length} specialist outputs` : "Pending agent outputs",
-      auditEvents: ["agents.run", "agents.run.fallback"],
-      latestAudit: getLatestAuditEvent(review.audit, ["agents.run", "agents.run.fallback"])
+      latestAudit: getLatestAuditEvent(review.audit, ["agents.run", "agents.completed", "agents.human_admission.completed", "agents.run.queued", "agents.run.blocked", "agents.run.unavailable", "agents.skipped", "agents.fallback", "agents.blocked"]),
+      manualGate: operation?.admissionState === "awaiting_human_review" ? "Inspect and admit or reject the proposal under Provider provenance." : undefined
     },
     {
       id: "risk",
@@ -2105,8 +2185,7 @@ function buildRunbookSteps(review: TradeReview, packet: DecisionPacket | null, m
       actionLabel: "Evaluate risk",
       endpoint: "POST /packets/{packet_id}/risk/evaluate",
       artifact: packet?.riskMonitor ? `${packet.riskMonitor.status} / concentration ${packet.riskMonitor.concentrationRisk}` : "Pending risk monitor",
-      auditEvents: ["risk.evaluate", "risk.evaluate.fallback"],
-      latestAudit: getLatestAuditEvent(review.audit, ["risk.evaluate", "risk.evaluate.fallback"])
+      latestAudit: getLatestAuditEvent(review.audit, ["risk.evaluated", "risk.evaluate", "risk.evaluate.fallback", "risk.skipped", "risk.blocked"])
     },
     {
       id: "confidence",
@@ -2116,8 +2195,7 @@ function buildRunbookSteps(review: TradeReview, packet: DecisionPacket | null, m
       actionLabel: "Derive confidence",
       endpoint: "POST /packets/{packet_id}/confidence/derive",
       artifact: packet?.confidenceBreakdown ? `${packet.confidenceBreakdown.overallConfidence}% overall confidence` : "Pending confidence breakdown",
-      auditEvents: ["confidence.derive", "confidence.derive.fallback"],
-      latestAudit: getLatestAuditEvent(review.audit, ["confidence.derive", "confidence.derive.fallback"])
+      latestAudit: getLatestAuditEvent(review.audit, ["confidence.derived", "confidence.derive", "confidence.derive.fallback", "confidence.skipped"])
     },
     {
       id: "decision",
@@ -2125,9 +2203,8 @@ function buildRunbookSteps(review: TradeReview, packet: DecisionPacket | null, m
       done: decisionDone,
       detail: "Human-owned",
       actionLabel: "Choose human decision",
-      endpoint: "PATCH /reviews/{review_id}/decision",
+      endpoint: "POST /packets/{packet_id}/decision",
       artifact: review.decisionState ? decisionLabels[review.decisionState] : "Pending human decision",
-      auditEvents: ["decision.recorded"],
       latestAudit: getLatestAuditEvent(review.audit, ["decision.recorded"]),
       manualGate: decisionDone ? undefined : "Manual required: choose Pursue, Watch, Reject, or Needs more data in the decision controls."
     },
@@ -2139,7 +2216,6 @@ function buildRunbookSteps(review: TradeReview, packet: DecisionPacket | null, m
       actionLabel: "Record outcome",
       endpoint: "POST /packets/{packet_id}/outcome",
       artifact: outcomeDone ? "Outcome audit recorded" : "Pending outcome attribution",
-      auditEvents: ["outcome.recorded", "outcome.recorded.fallback"],
       latestAudit: getLatestAuditEvent(review.audit, ["outcome.recorded", "outcome.recorded.fallback"]),
       manualGate: outcomeDone ? undefined : "Manual required: record an outcome from the Outcome Loop when the result is known."
     },
@@ -2147,12 +2223,11 @@ function buildRunbookSteps(review: TradeReview, packet: DecisionPacket | null, m
       id: "report",
       label: "Report",
       done: reportDone,
-      detail: "Exportable packet",
+      detail: reportArtifact && !reportDone ? "Unverified download" : "Exportable packet",
       actionLabel: "Generate report",
       endpoint: "POST /packets/{packet_id}/report",
       artifact: reportArtifact ? `${reportArtifact.title} / ${reportArtifact.dataMode}` : "Pending report artifact",
-      auditEvents: ["report.generated", "report.generate.fallback"],
-      latestAudit: getLatestAuditEvent(review.audit, ["report.generated", "report.generate.fallback"])
+      latestAudit: getLatestAuditEvent(review.audit, ["report.generated", "report.generate.fallback", "report.generate.blocked", "report.refresh.unavailable"])
     }
   ];
 }
@@ -2167,12 +2242,13 @@ function getLatestAuditEvent(audit: AuditEvent[], eventTypes: string[]): AuditEv
   return null;
 }
 
-function getRunbookDisplayStatus(step: CheckpointCard, nextStep: CheckpointCard | null, runbookState: RunbookRunState): { label: string; tone: "neutral" | "good" | "warn" | "info"; active: boolean } {
+function getRunbookDisplayStatus(step: RunbookStep, nextStep: RunbookStep | null, runbookState: RunbookRunState): { label: string; tone: "neutral" | "good" | "warn" | "info"; active: boolean } {
   if (runbookState.currentStepId === step.id) {
     if (runbookState.status === "running") return { label: "Running", tone: "info", active: true };
-    if (runbookState.status === "manual_required") return { label: "Manual", tone: "warn", active: true };
+    if (runbookState.status === "queued") return { label: "Waiting", tone: "info", active: true };
+    if (runbookState.status === "blocked") return { label: "Blocked", tone: "warn", active: true };
+    if (runbookState.status === "manual_required" && !step.done) return { label: "Manual", tone: "warn", active: true };
     if (runbookState.status === "failed") return { label: "Failed", tone: "warn", active: true };
-    if (runbookState.status === "complete") return { label: "Complete", tone: "good", active: false };
   }
 
   if (step.done) {
@@ -2186,7 +2262,7 @@ function getRunbookDisplayStatus(step: CheckpointCard, nextStep: CheckpointCard 
   return { label: "Pending", tone: "neutral", active: false };
 }
 
-function ContextPanel({ review, recentReviews, onSelectReview }: { review: TradeReview; recentReviews: TradeReview[]; onSelectReview: (reviewId: string) => void }) {
+function ContextPanel({ review, recentReviews, busy, onSelectReview }: { review: TradeReview; recentReviews: TradeReview[]; busy: boolean; onSelectReview: (reviewId: string) => void }) {
   return (
     <div className="space-y-4">
       <Panel className="p-5">
@@ -2229,6 +2305,7 @@ function ContextPanel({ review, recentReviews, onSelectReview }: { review: Trade
             <button
               type="button"
               key={item.id}
+              disabled={busy}
               onClick={() => onSelectReview(item.id)}
               className={cn(
                 "focus-ring w-full rounded-md border p-3 text-left text-sm transition",
@@ -2418,28 +2495,20 @@ function DecisionStrip({
   onDecision,
   suggestedDecision,
   advisoryReasons,
-  pursueGateViolations,
-  journalRationale,
-  hasConfidence = true
+  pursueGateViolations
 }: {
   review: TradeReview;
   activeAction: string | null;
   onConfidenceChange: (value: number) => void;
-  hasConfidence?: boolean;
   onDecision: (decisionState: DecisionState, rationale?: string) => void;
   suggestedDecision: DecisionState | null;
   advisoryReasons: string[];
   pursueGateViolations: string[];
-  journalRationale?: string;
 }) {
-  const [overrideRationale, setOverrideRationale] = useState(journalRationale ?? "");
+  const [overrideRationale, setOverrideRationale] = useState("");
   const [decisionError, setDecisionError] = useState<string | null>(null);
 
   function submitDecision(state: DecisionState) {
-    if (journalRationale !== undefined && !overrideRationale.trim()) {
-      setDecisionError("Add a reason before recording your decision.");
-      return;
-    }
     if (state === "pursue" && pursueGateViolations.length > 0) {
       setDecisionError("Pursue is locked until the hard gate items are resolved. Watch, Reject, or Needs more data remain available.");
       return;
@@ -2463,23 +2532,20 @@ function DecisionStrip({
         <div className="space-y-2">
           <div className="flex items-center justify-between text-sm">
             <span className="text-slate-400">Confidence</span>
-            <span className="font-semibold text-teal">{hasConfidence ? `${review.confidence}%` : "Not set"}</span>
+            <span className="font-semibold text-teal">{review.confidence}%</span>
           </div>
           <input
             aria-label="Confidence"
-            id={journalRationale !== undefined ? "journal-confidence" : undefined}
             type="range"
             min={0}
             max={100}
             value={review.confidence}
-            aria-valuetext={hasConfidence ? `${review.confidence}%` : "Not set"}
+            aria-valuetext={`${review.confidence}%`}
             onChange={(event) => onConfidenceChange(Number(event.target.value))}
             className="w-full accent-teal"
           />
-          {journalRationale !== undefined && !hasConfidence && <button type="button" className="focus-ring text-xs text-teal"
-            onClick={() => onConfidenceChange(review.confidence)}>Use {review.confidence}% confidence</button>}
           <p className="text-xs text-slate-500">
-            {journalRationale !== undefined ? "Local journal only. No order or model call is made." : `Trial impact: +${review.trialCountImpact} / Follow-up: ${review.followUpDate}`}
+            Trial impact: +{review.trialCountImpact} / Follow-up: {review.followUpDate}
           </p>
           {advisoryReasons.length > 0 ? (
             <div className="rounded-md border border-amber/30 bg-amber/10 p-2 text-xs text-amber">
@@ -2497,12 +2563,7 @@ function DecisionStrip({
               <p className="mt-1 text-slate-300">Watch, Reject, and Needs more data remain safe to record.</p>
             </div>
           ) : null}
-          {journalRationale !== undefined ? (
-            <label className="block text-xs text-slate-400">Reasoning
-              <textarea id="journal-decision" value={overrideRationale} maxLength={2000} onChange={event => setOverrideRationale(event.target.value)}
-                className="focus-ring mt-1 w-full rounded-md border border-line bg-fog/70 px-2 py-1.5 text-sm text-slate-200" />
-            </label>
-          ) : suggestedDecision ? (
+          {suggestedDecision ? (
             <input
               value={overrideRationale}
               onChange={(event) => setOverrideRationale(event.target.value)}
@@ -2919,7 +2980,11 @@ function compactNumber(value: number) {
   return new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(value);
 }
 
-function buildLocalReportArtifact(review: TradeReview, packet: DecisionPacket | null, journal?: JournalWorkbench): ReportArtifact {
+function buildLocalReportArtifact(
+  review: TradeReview,
+  packet: DecisionPacket | null,
+  journal?: { rationale: string; hasConfidence: boolean; pending: JournalWorkbench["steps"] }
+): ReportArtifact {
   const agentSummaries = packet?.agentOutputs
     ? Object.values(packet.agentOutputs).flatMap((agent) =>
         agent
@@ -2927,7 +2992,7 @@ function buildLocalReportArtifact(review: TradeReview, packet: DecisionPacket | 
           : []
       )
     : [];
-  const auditTrail = review.audit.slice(-8).map((event) => `- ${event.eventType}: ${event.detail}`);
+  const auditTrail = review.audit.slice(-8).map((event) => `- ${event.eventType}: ${event.detail}${journal ? " (generated prompt metadata, not proof of an external operation)" : ""}`);
   const riskSummary = packet?.riskMonitor
     ? `Risk monitor status: ${packet.riskMonitor.status}. Concentration risk: ${packet.riskMonitor.concentrationRisk}. Max drawdown threshold: ${Math.round(packet.riskMonitor.maxDrawdownThreshold * 100)}%.`
     : `Risk monitor not yet evaluated. Tradeability checks: ${review.tradeability.map((item) => `${item.topic}: ${item.question}`).join(" | ")}`;
@@ -2939,7 +3004,7 @@ function buildLocalReportArtifact(review: TradeReview, packet: DecisionPacket | 
   return {
     packetId: packet?.id ?? `pkt-${review.id}`,
     ticker: review.ticker,
-    title: `Investment Decision Report: ${review.ticker}`,
+    title: `${journal?.pending.length ? "Draft - " : ""}Investment Decision Report: ${review.ticker}`,
     createdAt: new Date().toISOString(),
     sections: [
       {
@@ -2950,36 +3015,50 @@ function buildLocalReportArtifact(review: TradeReview, packet: DecisionPacket | 
           `Intended expression: ${review.intendedExpression}`,
           `Time horizon: ${review.timeHorizon}`,
           `Human decision state: ${review.decisionState ? decisionLabels[review.decisionState] : "pending"}`,
-          ...(journal ? [`Human rationale: ${journal.rationale || "Not recorded"}`, `Source pointers (unverified): ${review.sources.map(source => source.title).join("; ")}`, `Planned revisit: ${review.followUpDate}. No realized outcome recorded.`] : [])
+          ...(journal ? [
+            `Human rationale: ${journal.rationale || "Not recorded"}`,
+            `Source pointers (unverified): ${review.sources.map(source => source.title).join("; ")}. Freshness unknown.`,
+            `Claim map (local prompts, not verified findings):\n${review.claims.map(claim => `- ${claim.kind}: ${claim.text}${claim.evidence ? ` Pointer: ${claim.evidence}` : ""}`).join("\n")}`,
+            `${journal.pending.some(step => step.id === "outcome") ? "Proposed" : "Planned"} revisit: ${review.followUpDate}. No realized outcome recorded.`,
+            ...(journal.pending.length ? [`Draft only. Outstanding checkpoints: ${journal.pending.map(step => step.label).join(", ")}.`] : [])
+          ] : [])
         ].join("\n\n")
       },
       {
-        title: "Unverified Local Continuity Report",
-        content: "Explicit development continuity mode produced this browser-only artifact. It is not a governed ticker-intelligence report and its agent prose has not passed server claim-level verification.", evidenceMode:"unavailable", verificationStatus:"unverified"
+        title: journal ? "Ambrosia Lite - Unverified Local Report" : "Unverified Local Continuity Report",
+        content: journal
+          ? "This browser-local report contains saved input and deterministic prompts, not live research, an order or a restorable JSON backup."
+          : "Explicit development continuity mode produced this browser-only artifact. It is not a governed ticker-intelligence report and its agent prose has not passed server claim-level verification.",
+        evidenceMode: "unavailable", verificationStatus: "unverified"
       },
       {
         title: "Investment Trading Decision Evidence",
         content: [
           confidenceSummary,
           riskSummary,
+          ...(journal ? [`Validation: ${review.validation.status}. ${review.validation.refusalReason ?? ""} ${review.validation.protocol} No backtest was run.`,
+            `Null hypothesis: ${review.validation.nullHypothesis}`,
+            `Required data and assumptions: ${review.validation.dataRequirements.join("; ")}`] : []),
           `Strongest critique: ${review.strongestCritique}`,
           `Disconfirming test: ${review.disconfirmingTest}`
         ].join("\n\n")
       },
       {
-        title: "Swarm Intelligence and Agentic Swarm",
-        content: agentSummaries.length > 0 ? agentSummaries.join("\n") : "Agent swarm outputs have not been run for this browser session. The report preserves this as missing evidence rather than inventing specialist conclusions."
+        title: journal ? "Evidence limitations" : "Swarm Intelligence and Agentic Swarm",
+        content: journal ? "No live agents or independent historical analogues were retrieved. Verify source pointers and risks externally."
+          : agentSummaries.length > 0 ? agentSummaries.join("\n") : "Agent swarm outputs have not been run for this browser session. The report preserves this as missing evidence rather than inventing specialist conclusions."
       },
       {
-        title: "Audit Trail",
+        title: journal ? "Generated Prompt Metadata (Not a Verified Audit Trail)" : "Audit Trail",
         content: auditTrail.length > 0 ? auditTrail.join("\n") : "No audit events attached to this review yet."
       }
     ],
     dataMode: "demo",
-    provenanceLabel: "Client-side development continuity artifact generated without governed server report evidence.",
+    provenanceLabel: journal ? "Ambrosia Lite browser journal; unverified local prompts and human input." : "Client-side development continuity artifact generated without governed server report evidence.",
     marketDataSource: packet?.marketSnapshot?.dataSource ?? null,
-    marketDataFreshnessSeconds: null
-    ,schemaVersion:"continuity-report.v1",verifiedClaimCoverage:0,unresolvedMaterialClaimCount:0,reportValidationStatus:"legacy"
+    marketDataFreshnessSeconds: null,
+    schemaVersion: journal ? "lite-report.v1" : "continuity-report.v1",
+    verifiedClaimCoverage: 0, unresolvedMaterialClaimCount: 0, reportValidationStatus: "legacy"
   };
 }
 
@@ -2991,10 +3070,13 @@ function downloadReportArtifact(report: ReportArtifact) {
   const link = document.createElement("a");
   link.href = url;
   link.download = `${safeFilename(report.ticker)}-investment-decision-report.md`;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  window.URL.revokeObjectURL(url);
+  try {
+    document.body.appendChild(link);
+    link.click();
+  } finally {
+    link.remove();
+    window.URL.revokeObjectURL(url);
+  }
 }
 
 function renderReportMarkdown(report: ReportArtifact) {
@@ -3003,6 +3085,7 @@ function renderReportMarkdown(report: ReportArtifact) {
     "",
     `Ticker: ${report.ticker}`,
     `Packet ID: ${report.packetId}`,
+    ...(report.packetVersion == null ? [] : [`Packet version: ${report.packetVersion}`]),
     `Generated: ${formatReportTimestamp(report.createdAt)}`,
     `Data mode: ${report.dataMode}`,
     `Provenance: ${report.provenanceLabel}`,
@@ -3014,7 +3097,11 @@ function renderReportMarkdown(report: ReportArtifact) {
   ];
 
   const sections = report.sections.flatMap((section) => [`## ${section.title}`, "", section.content, ""]);
-  return [...metadata, ...sections].join("\n");
+  const markdown = [...metadata, ...sections].join("\n");
+  // Journal inputs are literal notes, not embedded HTML or Markdown links.
+  return report.schemaVersion === "lite-report.v1"
+    ? markdown.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll("[", "\\[")
+    : markdown;
 }
 
 function safeFilename(value: string) {

@@ -1,0 +1,63 @@
+{
+  "format": "ambrosia-lite.v1",
+  "reviews": [
+    {
+      "id": "29d7ef3b-a619-49a6-af4f-5d4501731d51",
+      "createdAt": "2026-01-15T12:00:00.000Z",
+      "input": {
+        "ticker": "MSFT",
+        "thesis": "New orders might support margins if delivery costs stay flat.",
+        "timeHorizon": "Two weeks",
+        "intendedExpression": "Research the listed equity",
+        "sourcePointer": "Synthetic order note, date unknown",
+        "assetClass": "Equity"
+      },
+      "decision": null
+    },
+    {
+      "id": "f41a20ca-3ac0-4768-a092-f8e7cf1f7207",
+      "createdAt": "2026-01-15T11:00:00.000Z",
+      "input": {
+        "ticker": "NVDA",
+        "thesis": "A short position might repeat last year's performance after the next announcement.",
+        "timeHorizon": "One week",
+        "intendedExpression": "Evaluate the cost of borrowing the shares",
+        "sourcePointer": "",
+        "assetClass": "Equity"
+      },
+      "decision": null
+    },
+    {
+      "id": "9c392568-5814-4a65-9467-655cfcd30abe",
+      "createdAt": "2026-01-15T10:00:00.000Z",
+      "checkpoint": "market",
+      "input": {
+        "ticker": "AAPL",
+        "thesis": "A shorter replacement cycle might increase unit sales if prices hold steady.",
+        "timeHorizon": "One quarter",
+        "intendedExpression": "Compare units sold with the prior quarter",
+        "sourcePointer": "Synthetic replacement survey, January 2026",
+        "assetClass": "Equity"
+      },
+      "decision": null
+    },
+    {
+      "id": "8052bcda-0a8d-4960-95cb-ef06db73b6b0",
+      "createdAt": "2026-01-15T09:00:00.000Z",
+      "confidence": 0,
+      "checkpoint": "risk",
+      "input": {
+        "ticker": "META",
+        "thesis": "Increased ad volume might lift revenue unless the price per impression falls.",
+        "timeHorizon": "One quarter",
+        "intendedExpression": "Compare prices and volume",
+        "sourcePointer": "Synthetic volume note, January 2026",
+        "assetClass": "Equity"
+      },
+      "decision": {
+        "state": "watch",
+        "rationale": "Check dated pricing evidence before relying on the volume estimate."
+      }
+    }
+  ]
+}

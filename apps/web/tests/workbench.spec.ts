@@ -1,4 +1,4 @@
-import { expect, test, type Route } from "@playwright/test";
+import { expect, test, type Page, type Route } from "@playwright/test";
 import { fulfillAuthenticatedAccount, LOCAL_API_ROUTE } from "./helpers";
 
 test.beforeEach(async ({ page }) => {
@@ -66,7 +66,7 @@ test("review route uses focused decision workbench", async ({ page }) => {
   await expect(page.locator("section").filter({ hasText: "Decision controls" })).toHaveCSS("position", "static");
   await expect(page.getByText("Core Actions")).toHaveCount(0);
   await expect(page.getByText("Run a thesis through Ambrosia")).toHaveCount(0);
-  const exportButton = page.getByRole("button", { name: "Generate / export report" });
+  const exportButton = page.getByRole("button", { name: "Generate and download report" });
   await expect(exportButton).toBeEnabled();
   const [download] = await Promise.all([
     page.waitForEvent("download"),
@@ -74,6 +74,121 @@ test("review route uses focused decision workbench", async ({ page }) => {
   ]);
   expect(download.suggestedFilename()).toBe("tlt-investment-decision-report.md");
   await expect(page.getByText("Report exported from local fallback").first()).toBeVisible();
+  const report = page.getByRole("listitem").filter({ has: page.getByText("Report", { exact: true }) });
+  await expect(report).toContainText(/unverified/i);
+  await expect(report.getByText("Complete", { exact: true })).toHaveCount(0);
+});
+
+test("guided checkpoints stop on missing, fallback, stale and unrelated evidence", async ({ page }) => {
+  const { calls, update } = await mockRunbook(page);
+  const snapshots = [
+    { marketSnapshot: null },
+    { marketSnapshot: { ...marketSnapshot, dataSourceConfidence: "fallback" } },
+    { marketSnapshot, provenance: [{ sourceType: "market", source: "fixture", stale: true }] },
+    { marketSnapshot, id: "pkt-another-review", provenance: [] }
+  ];
+  await page.route("**/metrics/refresh", route => {
+    const snapshot = snapshots.shift();
+    if (!snapshot) throw new Error("Unexpected market refresh");
+    return route.fulfill({ json: update(snapshot) });
+  });
+  await page.goto("/review/atr-003");
+  const guided = page.getByRole("button", { name: "Run guided demo" });
+  for (const [index, reason] of [/missing/i, /fallback/i, /stale/i, /different packet/i].entries()) {
+    await guided.click();
+    await expect(page.getByRole("status").filter({ hasText: reason }).first()).toBeVisible();
+    await expect(guided).toBeEnabled();
+    expect(calls).toEqual(Array(index + 1).fill("metrics/refresh"));
+  }
+  await expect(page.getByText("Next: Refresh market context").first()).toBeVisible();
+});
+
+test("report proof rejects the wrong version and changes request keys only for a new packet version", async ({ page }) => {
+  await mockRunbook(page);
+  const keys: string[] = [];
+  const downloads: string[] = [];
+  page.on("download", download => downloads.push(download.suggestedFilename()));
+  await page.route("**/packets/pkt-atr-003/report", route => {
+    keys.push(route.request().headers()["idempotency-key"]);
+    const packetVersion = [99, 1, 2][keys.length - 1];
+    return route.fulfill({ json: {
+      packetId: "pkt-atr-003", packetVersion, ticker: "TLT", title: "Synthetic report", sections: [],
+      createdAt: "2026-08-02T00:00:00Z", dataMode: "live", provenanceLabel: "Fixture",
+      schemaVersion: "ticker-intelligence-report.v2", reportValidationStatus: packetVersion === 2 ? "partial" : "passed"
+    } });
+  });
+  await page.goto("/review/atr-003");
+  const generate = page.getByRole("button", { name: "Generate and download report" });
+  const report = page.getByRole("listitem").filter({ has: page.getByText("Report", { exact: true }) });
+  await generate.click();
+  await expect(page.getByRole("status").filter({ hasText: /does not match the current packet version/ })).toBeVisible();
+  expect(downloads).toEqual([]);
+  await Promise.all([page.waitForEvent("download"), generate.click()]);
+  await expect(report.getByText("Complete", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Run next checkpoint" }).click();
+  await expect(generate).toBeEnabled();
+  await expect(report.getByText("Complete", { exact: true })).toHaveCount(0);
+  await Promise.all([page.waitForEvent("download"), generate.click()]);
+  await expect(report).toContainText("Unverified download");
+  await expect(report.getByText("Complete", { exact: true })).toHaveCount(0);
+  expect(keys).toHaveLength(3);
+  expect(keys[0]).toBeTruthy();
+  expect(keys[1]).toBe(keys[0]);
+  expect(keys[2]).not.toBe(keys[1]);
+});
+
+test("guided checkpoints wait for admission, stop on risk and resume only up to each human gate", async ({ page }) => {
+  const { calls, admit } = await mockRunbook(page);
+  await page.goto("/review/atr-003");
+  await page.getByLabel("Provider mode").selectOption("ollama");
+  const policy = page.getByLabel("Ollama model policy");
+  await expect(policy).toHaveValue("offline");
+  const guided = page.getByRole("button", { name: "Run guided demo" });
+  await guided.click();
+  await expect(page.getByText(/Blocked: worker offline/)).toBeVisible();
+  expect(calls).toEqual(["metrics/refresh"]);
+
+  await policy.selectOption("ready");
+  await expect(page.getByRole("button", { name: "Run next checkpoint" })).toBeEnabled();
+  await guided.click();
+  await expect(page.getByText("Waiting for Agents").first()).toBeVisible();
+  await expect(page.getByText(/Guided demo stopped at Agents/)).toHaveCount(0);
+  await expect(guided).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Run analysis" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Evaluate", exact: true })).toBeDisabled();
+  expect(calls).toEqual(["metrics/refresh", "agent-operations"]);
+  admit();
+  await expect(page.getByText("Next: Evaluate risk").first()).toBeVisible();
+  await guided.click();
+  await expect(page.getByRole("status").filter({ hasText: /risk.*blocked/i }).first()).toBeVisible();
+  expect(calls).toEqual(["metrics/refresh", "agent-operations", "risk/evaluate"]);
+
+  await guided.click();
+  await expect(page.getByText("Decision requires human action").first()).toBeVisible();
+  expect(calls).toEqual(["metrics/refresh", "agent-operations", "risk/evaluate", "risk/evaluate", "confidence/derive"]);
+  await page.getByRole("button", { name: "Watch", exact: true }).click();
+  await expect(page.getByText("Governed decision recorded: Watch.")).toBeVisible();
+  await guided.click();
+  await expect(page.getByText("Outcome requires human action").first()).toBeVisible();
+  expect(calls.slice(5)).toEqual(["decision"]);
+});
+
+test("guided checkpoints reject a completed operation for another packet version", async ({ page }) => {
+  const { calls, admit } = await mockRunbook(page);
+  await page.goto("/review/atr-003");
+  await page.getByLabel("Provider mode").selectOption("ollama");
+  await Promise.all([
+    page.waitForResponse(response => response.url().endsWith("/providers/status?requestedModelDigest=ready")),
+    page.getByLabel("Ollama model policy").selectOption("ready")
+  ]);
+  const guided = page.getByRole("button", { name: "Run guided demo" });
+  await guided.click();
+  await expect(page.getByText("Waiting for Agents").first()).toBeVisible();
+  admit(99);
+  await expect(page.getByRole("status").filter({ hasText: /packet version/i }).first()).toBeVisible();
+  await expect(page.getByText("Next: Run agent swarm").first()).toBeVisible();
+  await expect(page.getByText("Admitted synthetic evidence.")).toHaveCount(0);
+  expect(calls).toEqual(["metrics/refresh", "agent-operations"]);
 });
 
 test("governed decisions fail closed when the API is unavailable", async ({ page }) => {
@@ -327,6 +442,77 @@ test("dark mode is the default visual mode", async ({ page }) => {
 });
 
 type JsonRecord = Record<string, unknown>;
+
+const marketSnapshot = {
+  price: 99, priceChange24h: 0.05, volume24h: 10000, timestamp: "2026-08-02T00:00:00Z",
+  dataSource: "fixture", dataSourceConfidence: "live", freshnessSeconds: 5
+};
+
+async function mockRunbook(page: Page) {
+  const packets = new Map<string, JsonRecord>();
+  const packetId = "pkt-atr-003";
+  const calls: string[] = [];
+  const operation = {
+    id: "op-test", packetId, state: "queued", progress: 0, stage: "inference",
+    expectedPacketVersion: 2, createdAt: new Date().toISOString(), deadlineAt: new Date(Date.now() + 60000).toISOString()
+  };
+  let currentOperation: JsonRecord = operation;
+  const update = (patch: JsonRecord) => {
+    const previous = packets.get(packetId);
+    const packet = { ...previous, packetVersion: Number(previous?.packetVersion) + 1, riskGateResult: null, ...patch };
+    packets.set(packetId, packet);
+    return packet;
+  };
+  page.on("request", request => {
+    const prefix = `/packets/${packetId}/`;
+    const path = new URL(request.url()).pathname;
+    if (request.method() === "POST" && path.startsWith(prefix)) calls.push(path.slice(prefix.length));
+  });
+  await page.unroute(LOCAL_API_ROUTE);
+  await page.route(LOCAL_API_ROUTE, async route => {
+    if (await fulfillAuthenticatedAccount(route) || await fulfillGovernedPacketRequest(route, packets)) return;
+    const url = new URL(route.request().url());
+    switch (url.pathname) {
+      case "/capabilities":
+        return route.fulfill({ json: { reportExport: { enabled: false } } });
+      case "/providers/status": {
+        const ready = url.searchParams.get("requestedModelDigest") === "ready";
+        return route.fulfill({ json: {
+          ollamaModelPolicies: [{ digest: "offline", default: true }, { digest: "ready", workerCompatibility: { ready: true } }],
+          ollamaWorkerReadiness: { ready, reasonCode: ready ? "ready" : "worker_offline" }
+        } });
+      }
+      case `/packets/${packetId}/metrics/refresh`:
+        return route.fulfill({ json: update({ marketSnapshot }) });
+      case `/packets/${packetId}/agent-operations`:
+        return route.fulfill({ status: 202, json: operation });
+      case `/operations/${operation.id}`:
+        return route.fulfill({ json: currentOperation });
+      case `/packets/${packetId}/risk/evaluate`: {
+        const alert = calls.filter(path => path === "risk/evaluate").length === 1;
+        return route.fulfill({ json: update({ riskMonitor: { status: alert ? "alert" : "safe", concentrationRisk: "low" } }) });
+      }
+      case "/market/TLT/snapshot":
+        return route.fulfill({ json: marketSnapshot });
+      case "/market/TLT/technicals":
+        return route.fulfill({ json: { rsi: 45 } });
+      case "/sentiment/TLT":
+        return route.fulfill({ json: { overallScore: 50, sentiment: "neutral" } });
+      case `/packets/${packetId}/confidence/derive`:
+        return route.fulfill({ json: update({ confidence: 42, confidenceBreakdown: { overallConfidence: 42, blockers: [] } }) });
+      default:
+        return route.abort();
+    }
+  });
+  function admit(resultPacketVersion = 3) {
+    update({
+      agentOutputs: { pmSynthesis: { role: "pmSynthesis", summary: "Admitted synthetic evidence.", verificationStatus: "passed", fallbackUsed: false } },
+      providerInfo: { name: "Fixture", type: "ollama", operationId: operation.id, fallbackUsed: false, fallbackChain: [] }
+    });
+    currentOperation = { ...operation, state: "completed", admissionState: "auto_admitted", resultPacketVersion };
+  }
+  return { calls, update, admit };
+}
 
 async function fulfillResearchReferenceRequest(route: Route): Promise<boolean> {
   const request = route.request();

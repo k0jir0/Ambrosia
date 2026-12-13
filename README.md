@@ -57,13 +57,35 @@ not live uptime or freshness checks. Operations makes no network requests for
 diagnostics. Server health, jobs, centralized alerts and runtime metrics are not
 deployed in Lite.
 
-On a saved packet, **Run next checkpoint** advances one local check. **Run guided
-demo** prepares the remaining checks until human input is needed. Inspect the
-source pointer, counterargument, disconfirming test and risk questions, set your
-confidence, and record a decision with reasoning. Resume to prepare a seven-day
-revisit plan and download the Markdown report. Reloading or restoring a JSON
-backup preserves progress. These checks do not fetch quotes, run agents, measure
-returns, or execute trades.
+### Reviewing a saved packet
+
+Open a packet from **Review Queue**. The five stages are **Understand** the thesis
+and source pointers, **Challenge** it with the critique and disconfirming test,
+**Check risks** and validation limits, **Decide**, then **Follow up**.
+**Back**, **Continue**, **Review decision** and **Inspect complete packet** let
+you move around and compare evidence without advancing the eight checkpoints.
+
+- **Run next checkpoint** prepares the first unfinished automatic check, then
+  pauses. **Run guided demo** prepares as many as possible up to the next human
+  input. Both save locally and request a Markdown download at the report step.
+  Neither fetches quotes, runs agents, makes decisions or executes trades.
+- **Save confidence** records your assessment, including 0%. The displayed 50%
+  default is not a saved value. Choose a disposition, explain it, then explicitly
+  record it. Validation refusal blocks Pursue, not Watch, Reject or Needs more
+  data. An interim decision leaves unfinished checks open.
+- Unsaved edits survive stage changes, **not** leaving or reloading. Runs and
+  exports use saved values. Changing saved confidence or the decision invalidates
+  any prepared revisit and report. Resume to prepare them again.
+- A revisit is planned for seven days after creation, not an observed return.
+  **Download current draft** does not advance progress. Markdown is for reading;
+  use **Outcomes & Memory** to export or restore the browser's JSON backup.
+
+See the [review design and QA record](docs/ui-change.txt) for the local and
+server-enabled contracts, test evidence and outstanding release checks. For
+acceptance testing, import the [four synthetic cases](docs/ui-change-cases.json)
+in a **fresh browser profile**, never a personal journal. On Render, the static
+page's `__NEXT_DATA__.buildId` identifies the deployed Git commit. Local builds
+without `RENDER_GIT_COMMIT` retain Next's generated ID.
 
 ### Optional free email sign-in
 

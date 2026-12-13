@@ -5,6 +5,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 
 const config = {
   output: "export",
+  generateBuildId: () => process.env.RENDER_GIT_COMMIT || null,
   trailingSlash: true,
   env: { NEXT_PUBLIC_STATIC_DESIGN: "true" },
   images: { unoptimized: true },

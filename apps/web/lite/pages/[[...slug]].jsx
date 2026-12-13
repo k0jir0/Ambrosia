@@ -64,7 +64,7 @@ export default function Page({ route, preview }) {
   useEffect(() => {
     const report = e => setProblem(e.detail);
     window.addEventListener("journal-error", report);
-    if (workspace[route] || route === "review/packet" || route === "review/new") {
+    if (workspace[route] || route === "review/new") {
       try { readJournal(localStorage); }
       catch (error) { setProblem(error.message); }
     }
@@ -80,7 +80,8 @@ export default function Page({ route, preview }) {
     {identity ? <> · {identity.email} · <button type="button" onClick={signOut}>Sign out</button></> :
       !account && process.env.NEXT_PUBLIC_FIREBASE_API_KEY && <> · <a href="/login/">Sign in</a></>}</div>;
   const readOnly = preview && <fieldset disabled className="lite-preview min-w-0"><legend className="sr-only">Read-only original design</legend><div dangerouslySetInnerHTML={{ __html: preview }} /></fieldset>;
-  return <><Head><title>{route ? `${route.split("/").pop()} · Ambrosia Lite` : "Ambrosia — Governed Investment Decisions"}</title>
+  const title = route === "review/packet" ? "Open a saved review" : route.split("/").pop();
+  return <><Head><title>{title ? `${title} · Ambrosia Lite` : "Ambrosia — Governed Investment Decisions"}</title>
     <meta name="viewport" content="width=device-width, initial-scale=1"/><link rel="icon" href="/logo.png"/></Head>
     {notice}{problem && <p className="lite-notice lite-error" role="alert">{problem} Existing data has not been overwritten.</p>}
     {identityIssue && <p role="alert" className="lite-notice lite-error">{identityIssue} <button type="button" onClick={signOut}>Clear sign-in state</button></p>}
@@ -88,6 +89,6 @@ export default function Page({ route, preview }) {
       account ? readOnly : <WorkspaceFrame pathname={`/${route}`} name="Personal workspace" detail={identity?.email ?? "On-device decision journal"} role="local" local onExit={() => location.assign("/")}>
       {Active ? <Active/> : route === "operations" ? <LiteOperations/> : route === "market-scanner" ? <LiteScanner/> : route === "markets/AAPL" ? <LiteMarket params={params}/> :
         route === "review/new" ? (params && <NewReviewFlow localOnly initialParams={params}/>) :
-        route === "review/packet" ? (params && <LocalPacket id={params.id}/>) : readOnly}
+        route === "review/packet" ? (params && <LocalPacket key={params.id ?? "missing"} id={params.id}/>) : readOnly}
     </WorkspaceFrame>}</>;
 }

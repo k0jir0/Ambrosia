@@ -1,17 +1,28 @@
 import { useEffect, useState } from "react";
 import { generateLocalReview } from "../src/lib/review-generator";
-import { readJournal, updateJournal } from "../../lite/journal.mjs";
+import { readJournal, revisitDate, storageKey, updateJournal } from "../../lite/journal.mjs";
 
 export function asPacket(record) {
-  const generated = generateLocalReview(record.input, 0);
+  const { input } = record;
+  const generated = generateLocalReview(input.sourcePointer.trim() ? input : { ...input, sourcePointer: "" }, 0);
   return { ...generated, id: record.id, createdAt: record.createdAt,
+    thesis: input.thesis,
     confidence: record.confidence ?? 50, humanConfidence: record.confidence,
     audit: generated.audit.map(event => ({ ...event, timestamp: record.createdAt })),
-    followUpDate: new Date(Date.parse(record.createdAt) + 7 * 86400000).toISOString().slice(0, 10),
+    followUpDate: revisitDate(record.createdAt).toISOString().slice(0, 10),
     sources: generated.sources.map(source => ({ ...source, timestamp: record.createdAt.slice(0, 10) })),
     decisionState: record.decision?.state ?? null, status: record.decision ? "decision_recorded" :
       record.checkpoint === "risk" ? "synthesis" : record.checkpoint === "agents" ? "validation" :
       record.checkpoint === "market" ? "adversarial_review" : "retrieval" };
+}
+
+// All Lite writers share one storage key, even when editing different packets.
+export async function withJournalWrite(write) {
+  if (!navigator.locks) return write();
+  return navigator.locks.request(storageKey, { ifAvailable: true }, lock => {
+    if (!lock) throw new Error("Another tab is saving the journal. Please retry.");
+    return write();
+  });
 }
 
 export function useReviewArchive() {
@@ -37,7 +48,7 @@ export function useReviewArchive() {
 export async function createReviewRecord(input) {
   if (input.thesis.trim().length < 8) throw new Error("Enter a thesis of at least eight characters.");
   const item = { id: crypto.randomUUID(), createdAt: new Date().toISOString(), input, decision: null };
-  updateJournal(localStorage, current => [...current, item]);
+  await withJournalWrite(() => updateJournal(localStorage, current => [...current, item]));
   return { review: asPacket(item), source: "local" };
 }
 

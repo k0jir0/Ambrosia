@@ -1433,8 +1433,29 @@ retest and reviewer disposition. Do not collect personal investment data.
 
 13.7 Delivery checks
 
-4. PENDING - post-deployment smoke. Verify the live build, headers, links,
-   gates, persistence, downloads and clean-profile restore with synthetic data.
+4. PASS - isolated post-deployment smoke on 2026-12-13, 21:21 UTC onward.
+   Published on ui-change and fast-forwarded the Render-linked ambrosia-lite
+   branch to 4becfede512bb659bc6f2fbde6f8feb24010d9d3. All 39 public HTML
+   pages including error pages returned that Next build ID and the Lite
+   Blueprint's content, referrer and MIME-sniffing policies. The 90-file
+   public snapshot had this aggregate SHA-256 at capture (13.1 method):
+     91886a798baa51117b5fc7d4e2eb2f42f17c7b78dbe56ef56fb3d267cec47aca
+   This snapshot is distinct from the local export. Render's CDN can optimize
+   images: the negotiated WebP and PNG logo shared the source ETag, and all
+   decoded channels of the optimized PNG matched the original PNG.
+
+   Two empty Chrome profiles on https://ambrosia-lite.onrender.com exercised
+   missing ID, unknown packet, intake link, import, queue, comparison and draft,
+   Next, reload at Challenge, Guided and both human gates. Blank reasoning
+   did not save. Explicit 0%, Watch and its reason survived reload. Markdown
+   included the planned revisit and no realized outcome. Duplicate JSON import
+   preserved the decision; the other profile restored all four records from
+   the export. AAPL resumed at Challenge and META prepared its revisit.
+   All 140 non-icon responses checked against the snapshot matched by SHA-256;
+   15 icon responses matched the verified ETag and image types. No page or
+   console errors, external connections or API writes occurred. No personal
+   journal was opened. The automated desktop and touch preflights in 13.6
+   also passed on the live site; they do not replace cases 1-3.
 
 5. PASS - offline rollback rehearsal using the previous live static site.
    Before promotion, the public build XaaLLY2CTFLSMBGi67Qpb was archived
@@ -1449,11 +1470,12 @@ retest and reviewer disposition. Do not collect personal investment data.
    preserved it during a duplicate import and wrote the next AAPL checkpoint.
    Returning to the candidate resumed AAPL at Check risks with MSFT intact.
    A clean old-build profile also restored the newer four-record backup.
+   Repeated with the two captured Render builds after deployment: passed.
    No live traffic was rolled back. For an actual rollback, choose the prior
    successful deploy in Render, verify build and headers, repeat the smoke
    test, and review auto-deploy settings before resuming delivery. Dashboard
    rollback disables auto-deploys. See https://render.com/docs/rollbacks.
 
-Provisional UI acceptance: 35/39 (89.7%) passed. Four cases remain open.
+Provisional UI acceptance: 36/39 (92.3%) passed. Three human cases remain open.
 Full-page qualification and reviewer approval are pending. Service claims
 still require separate live integration evidence.
